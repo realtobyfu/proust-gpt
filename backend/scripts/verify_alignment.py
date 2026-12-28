@@ -336,8 +336,8 @@ def main():
 
     # 1. Coverage
     print(f"\n--- Coverage ---")
-    coverage = check_coverage(passages)
-    print(f"  Total passages:  {coverage['total']}")
+    coverage = check_coverage([p for p in passages if p["text"].strip()])
+    print(f"  With English:    {coverage['total']}")
     print(f"  With French:     {coverage['has_fr']} ({coverage['coverage_pct']}%)")
     print(f"  Missing French:  {coverage['empty_fr']}")
     print(f"\n  Per-volume:")
