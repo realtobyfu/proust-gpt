@@ -91,6 +91,11 @@ class Config(BaseSettings):
             missing.append("COHERE_API_KEY")
         return missing
 
+    def vector_search_configured(self) -> bool:
+        """The hosted search needs Pinecone for vectors and Cohere to embed
+        queries and rerank. Configured does not mean reachable."""
+        return bool(self.PINECONE_API_KEY and self.COHERE_API_KEY)
+
     def is_valid(self) -> bool:
         """Check if all required configuration is present."""
         return len(self.validate()) == 0
