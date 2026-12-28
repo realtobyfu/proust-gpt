@@ -76,6 +76,12 @@ export const Header = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: center;
+
+  @media (max-width: 768px) {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
 `;
 
 export const BackButton = styled.button`
@@ -112,7 +118,7 @@ export const ModeSwitchButton = styled.button<{ $active: boolean; $mode: 'explor
     : 'transparent'};
   color: ${props => props.$active
     ? (props.$mode === 'reflect' ? '#5a6b5a' : '#8b4513')
-    : '#8a8178'};
+    : '#6e6459'};
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.82rem;
   font-weight: ${props => props.$active ? 600 : 400};

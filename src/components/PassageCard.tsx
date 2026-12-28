@@ -195,7 +195,7 @@ const SeeOriginalLink = styled.button`
 const UnavailableNote = styled.div`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.78rem;
-  color: #999;
+  color: #6e6459;
   font-style: italic;
   margin-top: 0.4rem;
 `;

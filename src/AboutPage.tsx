@@ -1,9 +1,10 @@
 import React from 'react';
 import styled from 'styled-components';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation, Trans } from 'react-i18next';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import { useLanguage } from './contexts/LanguageContext';
+import { IS_DEMO } from './demo/flag';
 
 const Container = styled.div`
   font-family: 'Georgia', serif;
@@ -49,7 +50,12 @@ const BackButton = styled.button`
 const Content = styled.main`
   max-width: 700px;
   width: 100%;
+  box-sizing: border-box;
   padding: 4rem 2rem 6rem;
+
+  @media (max-width: 768px) {
+    padding: 1.5rem 1rem 4rem;
+  }
 `;
 
 const Title = styled.h1`
@@ -102,10 +108,10 @@ const Credit = styled.div`
   margin-top: 2rem;
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.85rem;
-  color: #999;
+  color: #6e6459;
 
   a {
-    color: #999;
+    color: #6e6459;
     text-decoration: none;
     transition: color 0.2s ease;
 
@@ -115,7 +121,7 @@ const Credit = styled.div`
   }
 `;
 
-const FooterLink = styled.a`
+const FooterLink = styled(Link)`
   font-family: 'IBM Plex Sans', serif;
   font-size: 1.1rem;
   color: #333;
@@ -144,7 +150,7 @@ const TranslationTitle = styled.div`
 const TranslationSubtitle = styled.div`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.85rem;
-  color: #999;
+  color: #6e6459;
   letter-spacing: 0.03em;
   margin-bottom: 0.75rem;
 `;
@@ -164,7 +170,7 @@ const AboutPage: React.FC = () => {
   return (
     <Container>
       <TopBar>
-        <BackButton onClick={() => navigate('/')}>&larr;</BackButton>
+        <BackButton onClick={() => navigate('/')} aria-label={t('about.backToHome')}>&larr;</BackButton>
         <LanguageSwitcher />
       </TopBar>
 
@@ -174,11 +180,9 @@ const AboutPage: React.FC = () => {
         <Section>
           <SectionTitle>{t('about.theProject')}</SectionTitle>
           <Text>
-            <Trans i18nKey="about.projectDesc1" components={{ em: <em /> }} />
+            <Trans i18nKey={IS_DEMO ? 'about.demoDesc1' : 'about.projectDesc1'} components={{ em: <em /> }} />
           </Text>
-          <Text>
-            {t('about.projectDesc2')}
-          </Text>
+          {!IS_DEMO && <Text>{t('about.projectDesc2')}</Text>}
           <Text>
             <Trans
               i18nKey="about.madeBy"
@@ -197,8 +201,29 @@ const AboutPage: React.FC = () => {
           </Text>
         </Section>
 
+        {IS_DEMO && (
+          <Section>
+            <SectionTitle>{t('about.demoTitle')}</SectionTitle>
+            <Text>
+              <Trans i18nKey="about.demoRead" components={{ strong: <strong /> }} />
+            </Text>
+            <Text>{t('about.demoSearch')}</Text>
+          </Section>
+        )}
+
         <Section>
-          <SectionTitle>{t('about.howItWorks')}</SectionTitle>
+          <SectionTitle>{t(IS_DEMO ? 'about.fullTitle' : 'about.howItWorks')}</SectionTitle>
+          {IS_DEMO && (
+            <Text>
+              <Trans
+                i18nKey="about.fullIntro"
+                components={[
+                  <a href="https://github.com/realtobyfu/proust-gpt" />,
+                  <a href="https://realtobyfu.github.io/proust-gpt/architecture.html" />,
+                ]}
+              />
+            </Text>
+          )}
           <Text>
             <Trans i18nKey="about.exploreLostTime" components={{ strong: <strong /> }} />
           </Text>
@@ -222,14 +247,15 @@ const AboutPage: React.FC = () => {
                 {t('about.translationOriginal')}<br />
                 {t('about.translationMoncrieff')}<br />
                 {t('about.translationSchiff')}<br />
-                {t('about.translationPublisher')}
+                {t('about.translationPublisher')}<br />
+                {t('about.translationFrenchSource')}
               </TranslationDetail>
             </TranslationBlock>
           </Section>
         )}
 
         <Footer>
-          <FooterLink onClick={() => navigate('/')}>
+          <FooterLink to="/">
             &larr; {t('about.backToHome')}
           </FooterLink>
           <Credit>

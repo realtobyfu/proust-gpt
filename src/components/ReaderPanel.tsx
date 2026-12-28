@@ -182,7 +182,7 @@ const SeeOriginalLink = styled.button`
 const UnavailableNote = styled.div`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.78rem;
-  color: #999;
+  color: #6e6459;
   font-style: italic;
   margin-bottom: 1rem;
 `;
@@ -241,7 +241,7 @@ const ReaderPanel: React.FC<ReaderPanelProps> = ({
               {showOriginal ? t('passage.seeTranslation') : t('passage.seeOriginal')}
             </SeeOriginalLink>
           )}
-          <CloseButton onClick={onClose} aria-label="Close reader panel">
+          <CloseButton onClick={onClose} aria-label={t('common.close')}>
             &times;
           </CloseButton>
         </div>

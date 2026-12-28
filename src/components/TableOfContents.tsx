@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import styled from 'styled-components';
 import { useTranslation } from 'react-i18next';
 import { useReadingProgress } from '../hooks/useReadingProgress';
+import { Volume } from '../api/types';
 
 const Container = styled.div`
   max-width: 720px;
@@ -47,15 +48,13 @@ const VolumeTitle = styled.span`
 
 const Arrow = styled.span<{ $open: boolean }>`
   font-size: 0.7rem;
-  color: #999;
+  color: #6e6459;
   transition: transform 0.2s ease;
   transform: rotate(${props => props.$open ? '90deg' : '0deg'});
 `;
 
-const ChapterList = styled.div<{ $open: boolean }>`
-  max-height: ${props => props.$open ? '1000px' : '0'};
-  overflow: hidden;
-  transition: max-height 0.3s ease;
+const ChapterList = styled.div`
+  padding-top: 0.25rem;
 `;
 
 const ChapterRow = styled.button`
@@ -88,7 +87,7 @@ const ChapterName = styled.span`
 const ChapterMeta = styled.span`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.78rem;
-  color: #999;
+  color: #6e6459;
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -108,20 +107,6 @@ const ProgressFill = styled.div<{ $percent: number }>`
   background: #8b4513;
   transition: width 0.3s ease;
 `;
-
-interface Volume {
-  volume: number;
-  volume_name: string;
-  chapter_count: number;
-  total_passages: number;
-  chapters: {
-    name: string;
-    display_name?: string;
-    passage_count: number;
-    first_index: number;
-    last_index: number;
-  }[];
-}
 
 interface TableOfContentsProps {
   volumes: Volume[];
@@ -152,13 +137,13 @@ const TableOfContents: React.FC<TableOfContentsProps> = ({ volumes, onSelectChap
         const isOpen = openVolumes.has(vol.volume);
         return (
           <VolumeCard key={vol.volume}>
-            <VolumeHeader onClick={() => toggleVolume(vol.volume)}>
-              <Arrow $open={isOpen}>&#9654;</Arrow>
+            <VolumeHeader onClick={() => toggleVolume(vol.volume)} aria-expanded={isOpen}>
+              <Arrow $open={isOpen} aria-hidden="true">&#9654;</Arrow>
               <VolumeNumber>{t('common.vol')} {vol.volume}</VolumeNumber>
               <VolumeTitle>{vol.volume_name}</VolumeTitle>
             </VolumeHeader>
 
-            <ChapterList $open={isOpen}>
+            {isOpen && <ChapterList>
               {vol.chapters.map(ch => {
                 const progress = getChapterProgress(ch.first_index, ch.last_index);
                 const readCount = getChapterReadCount(ch.first_index, ch.last_index);
@@ -183,7 +168,7 @@ const TableOfContents: React.FC<TableOfContentsProps> = ({ volumes, onSelectChap
                   </ChapterRow>
                 );
               })}
-            </ChapterList>
+            </ChapterList>}
           </VolumeCard>
         );
       })}

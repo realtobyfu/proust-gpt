@@ -1,36 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { useTranslation } from 'react-i18next';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-
-interface SearchCriteria {
-  keywords?: string[];
-  volume?: number;
-  themes?: string[];
-}
-
-interface PathModule {
-  day?: number;
-  title: string;
-  description?: string;
-  context?: string;
-  search_criteria?: SearchCriteria;
-}
-
-export interface ReadingPath {
-  id: string;
-  title: string;
-  description: string;
-  duration?: string;
-  difficulty?: string;
-  modules: PathModule[];
-}
+import { readApi } from '@read-api';
+import { PathStep, ReadingPath } from '../api/types';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ReadingPathsProps {
   onClose: () => void;
-  /** Called with a constructed Explore prompt when a module is chosen. */
-  onSelectModule: (prompt: string) => void;
+  onSelectStep: (step: PathStep) => void;
 }
 
 const Backdrop = styled.div`
@@ -55,6 +33,14 @@ const Panel = styled.div`
   max-width: 640px;
   padding: 2rem 2rem 2.5rem;
   position: relative;
+
+  &:focus {
+    outline: none;
+  }
+
+  @media (max-width: 768px) {
+    padding: 1.5rem 1.1rem;
+  }
 `;
 
 const CloseButton = styled.button`
@@ -128,7 +114,7 @@ const PathTitle = styled.span`
 const PathMeta = styled.span`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.75rem;
-  color: #8a8178;
+  color: #6e6459;
 `;
 
 const PathDesc = styled.span`
@@ -196,43 +182,61 @@ const ModuleCta = styled.span`
 const StateNote = styled.p`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.85rem;
-  color: #8a8178;
+  color: #6e6459;
   text-align: center;
   padding: 1.5rem 0;
 `;
 
-function buildPrompt(m: PathModule): string {
-  const kw = m.search_criteria?.keywords?.filter(Boolean).join(', ');
-  return `Show me the passage about ${m.title}${kw ? ` (${kw})` : ''}.`;
-}
-
-const ReadingPaths: React.FC<ReadingPathsProps> = ({ onClose, onSelectModule }) => {
+const ReadingPaths: React.FC<ReadingPathsProps> = ({ onClose, onSelectStep }) => {
   const { t } = useTranslation();
   const [paths, setPaths] = useState<ReadingPath[] | null>(null);
   const [error, setError] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const { language } = useLanguage();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`${API_BASE_URL}/api/read/paths`)
-      .then(res => res.json())
-      .then(data => {
+    readApi.getPaths(language)
+      .then(list => {
         if (cancelled) return;
-        const list = data?.paths ? (Object.values(data.paths) as ReadingPath[]) : [];
-        const withModules = list.filter(p => Array.isArray(p.modules) && p.modules.length > 0);
-        setPaths(withModules);
-        if (withModules.length > 0) setOpenId(withModules[0].id);
+        setPaths(list);
+        setOpenId(current => current ?? list[0]?.id ?? null);
       })
       .catch(() => {
         if (!cancelled) setError(true);
       });
     return () => { cancelled = true; };
+  }, [language]);
+
+  // Move focus into the dialog, and back to where it was on close
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panelRef.current?.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      opener?.focus();
+    };
   }, []);
 
-  // Close on Escape
+  // Close on Escape; keep Tab inside the dialog
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const buttons = panelRef.current.querySelectorAll<HTMLElement>('button');
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panelRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -241,6 +245,8 @@ const ReadingPaths: React.FC<ReadingPathsProps> = ({ onClose, onSelectModule }) 
   return (
     <Backdrop onClick={onClose}>
       <Panel
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={t('landing.guidedPathsTitle')}
@@ -267,7 +273,7 @@ const ReadingPaths: React.FC<ReadingPathsProps> = ({ onClose, onSelectModule }) 
               >
                 <PathTitle>{path.title}</PathTitle>
                 <PathMeta>
-                  {[path.duration, path.difficulty, t('landing.pathStepsLabel', { count: path.modules.length })]
+                  {[path.duration, path.difficulty, t('landing.pathStepsLabel', { count: path.steps.length })]
                     .filter(Boolean)
                     .join(' · ')}
                 </PathMeta>
@@ -275,17 +281,17 @@ const ReadingPaths: React.FC<ReadingPathsProps> = ({ onClose, onSelectModule }) 
               </PathHeader>
               {open && (
                 <ModuleList>
-                  {path.modules.map((m, i) => (
+                  {path.steps.map((step, i) => (
                     <ModuleItem
                       key={`${path.id}-${i}`}
-                      onClick={() => onSelectModule(buildPrompt(m))}
+                      onClick={() => onSelectStep(step)}
                     >
                       <ModuleTitle>
-                        {m.day != null && <ModuleDay>{`#${m.day}`}</ModuleDay>}
-                        {m.title}
+                        <ModuleDay>{i + 1}</ModuleDay>
+                        {step.title}
                       </ModuleTitle>
-                      {m.description && <ModuleDesc>{m.description}</ModuleDesc>}
-                      <ModuleCta>{t('landing.pathStartStep')}</ModuleCta>
+                      {step.description && <ModuleDesc>{step.description}</ModuleDesc>}
+                      <ModuleCta>{step.location ? t('landing.pathReadStep') : t('landing.pathStartStep')}</ModuleCta>
                     </ModuleItem>
                   ))}
                 </ModuleList>

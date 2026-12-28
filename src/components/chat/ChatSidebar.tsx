@@ -71,7 +71,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({
         </NewChatRow>
         <SidebarTitle>{t('chat.conversations')}</SidebarTitle>
         {sessions.length === 0 ? (
-          <SidebarItem style={{ color: '#aaa', cursor: 'default' }}>
+          <SidebarItem style={{ color: '#6e6459', cursor: 'default' }}>
             {t('chat.noConversations')}
           </SidebarItem>
         ) : (
@@ -143,7 +143,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({
         </SidebarTitleRow>
         <SidebarList>
           {bookmarks.length === 0 ? (
-            <SidebarItem style={{ color: '#aaa', cursor: 'default' }}>
+            <SidebarItem style={{ color: '#6e6459', cursor: 'default' }}>
               {t('chat.noBookmarks')}
             </SidebarItem>
           ) : (

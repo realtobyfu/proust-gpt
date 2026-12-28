@@ -13,6 +13,11 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    /* The hosted app's side of the two seams; see vite.demo.config.mjs */
+    "paths": {
+      "@read-api": ["./src/api/http.ts"],
+      "@explore-page": ["./src/ChatPage.tsx"]
+    },
 
     /* Linting */
     "strict": true,
