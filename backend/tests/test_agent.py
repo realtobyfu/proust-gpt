@@ -402,6 +402,56 @@ def test_parallel_tools_never_share_a_citation_number():
     assert [p["citation_index"] for p in acc.passages] == list(range(1, 16))
 
 
+# ── Reflect: someone writing about their own life ─────────────────────────────
+# These check what we send and what happens on failure. Whether a live model
+# follows the instructions is not tested anywhere.
+
+@pytest.mark.parametrize("prompt, care", [
+    (A.REFLECT_AGENT_SYSTEM_PROMPT, A._REFLECT_CARE),
+    (A.REFLECT_AGENT_SYSTEM_PROMPT_FR, A._REFLECT_CARE_FR),
+    (A._REFLECT_DEGRADE, A._REFLECT_CARE),
+    (A._REFLECT_DEGRADE_FR, A._REFLECT_CARE_FR),
+])
+def test_every_reflect_prompt_ends_with_the_care_instructions(prompt, care):
+    assert prompt.endswith(care)
+
+
+def test_reflect_fallback_replies_to_the_person(monkeypatch):
+    """Not with the Explore template, which answers a question from passages."""
+    _, reply, prompts = _run_graph(
+        monkeypatch, [("", "Swann")], stream=A.stream_reflect_agent_response,
+        fallback=["I am ", "listening."])
+    assert reply == "I am listening."
+    system, *conversation = prompts[0]
+    assert system.content == A._REFLECT_DEGRADE
+    assert conversation[-1].content == "q"
+
+
+@pytest.mark.parametrize("lang", ["en", "fr"])
+def test_reflect_failure_never_asks_the_person_to_rephrase(monkeypatch, lang):
+    _, reply, _ = _run_graph(
+        monkeypatch, [("", None)], lang=lang, stream=A.stream_reflect_agent_response,
+        fallback=RuntimeError("down"))
+    assert reply == A._REFLECT_NO_REPLY[lang]
+
+
+def test_reflect_replies_even_when_the_model_errors(monkeypatch):
+    class _Down(_FakeAgent):
+        def stream(self, *args, **kwargs):
+            raise RuntimeError("model error")
+            yield
+
+    def no_llm():
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(A, "get_llm", no_llm)
+    acc = A._PassageAccumulator()
+    events = list(A._stream_agent(
+        _Down(acc), [HumanMessage(content="q")], acc,
+        preview=True, intro="Reflecting...", lang="en", reflect=True))
+    assert "".join(e.get("token", "") for e in events) == A._REFLECT_NO_REPLY["en"]
+
+
 def test_two_interleaved_streams_do_not_leak_passages():
     """A1 regression: concurrent requests must not share passage state."""
     results = {}
