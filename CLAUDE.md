@@ -6,9 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ProustGPT is a full-stack web application combining RAG (Retrieval-Augmented Generation) with introspective AI conversation for exploring Marcel Proust's *In Search of Lost Time*.
 
-**Two modes:**
+**Modes:**
 1. **Explore Lost Time** - RAG-based passage retrieval from Proust's text
 2. **Reflect on My Day** - Introspective conversation in Proust's style
+3. **Read** - The full text, EN, FR or side by side. Works without API keys
 
 ## Commands
 
@@ -23,27 +24,28 @@ npm run preview      # Preview production build
 ### Backend (from backend/ directory)
 ```bash
 python3 -m venv venv && source venv/bin/activate  # Create/activate venv
-pip install -r requirements.txt                    # Install dependencies
-python -m spacy download en_core_web_sm            # Download NLP model
+pip install -r requirements-dev.txt                # Pinned; requirements.txt is the server-only subset
 cp .env.example .env                               # Create env file
-# Edit .env with your PINECONE_API_KEY, GROQ_API_KEY, and COHERE_API_KEY
+# Edit .env with your PINECONE_API_KEY, GROQ_API_KEY, and COHERE_API_KEY (reading works without them)
 python server.py                                    # Start server (localhost:5000)
 # or: uvicorn server:app --host 127.0.0.1 --port 5000
 ```
 
-### Data Sanitization & Ingestion (one-time setup)
+### Corpus
+`backend/parsed_clean_bilingual.json` is committed. Its `index` ids and English text are frozen: `evals/gold.json` and the hosted index refer to them, and `tests/test_alignment.py` checks a hash. **Do not run `align_sentences.py` or `refine_alignment.py --apply` casually: both overwrite the file and renumber passages.**
 ```bash
 cd backend
-python scripts/sanitize_passages.py  # Clean parsed.json → parsed_clean.json (EN-only, legacy)
+python scripts/repair_french_alignment.py          # Report displaced French (offline)
+python scripts/repair_french_alignment.py --apply  # Move it back; ids and English unchanged
+python scripts/verify_alignment.py                 # Quality checks
 
-# Bilingual pipeline (preferred):
-python scripts/download_english_corpus.py  # Download EN from Standard Ebooks + PG AU
-python scripts/download_french_corpus.py   # Download FR from Wikisource
-python scripts/align_sentences.py --test   # Test on Vol 1 Overture first
-pytest tests/test_alignment.py -k integration  # Verify test output quality
-python scripts/align_sentences.py          # Full sentence-level alignment → parsed_clean_bilingual.json
-python scripts/verify_alignment.py         # Quality checks
-python scripts/ingest_pinecone.py          # Ingest to Pinecone (proust-index-v2)
+# Rebuilding from scratch (needs a new gold set and index afterwards):
+python scripts/download_english_corpus.py  # EN from Standard Ebooks + PG Australia
+python scripts/download_french_corpus.py   # FR from Wikisource
+python scripts/align_sentences.py          # Offline, anchored on shared names
+python scripts/refine_alignment.py --apply # Needs Cohere
+python scripts/repair_french_alignment.py --apply
+python scripts/ingest_pinecone.py --index proust-index-v3  # Namespaces "en" and "fr"
 ```
 
 ### Testing
@@ -61,51 +63,44 @@ curl -X POST http://127.0.0.1:5000/api/explore_lost_time \
   -H "Content-Type: application/json" \
   -d '{"query": "madeleine memory"}'
 
-python backend/test_metadata.py  # Run backend tests
-
 # Backend unit/integration tests
 cd backend && pytest                    # Full suite (external services mocked)
 pytest tests/test_agent.py              # Agent router/streaming/citation tests
 
 # Retrieval evaluation (gold-set Recall@k / MRR / latency — the single eval system)
-cd evals && python run.py               # See evals/README.md
+python evals/run.py --split dev         # Needs keys. See evals/README.md
 ```
 
 ## Architecture
 
 ```
 src/                    # React frontend (Vite + TypeScript)
-├── App.tsx             # Routes: / → LandingPage, /chat → ChatPage, /about → AboutPage
-├── ChatPage.tsx        # Main chat interface with streaming support
-├── LandingPage.tsx
-├── AboutPage.tsx
-├── components/
-│   └── PassageDisplay.tsx
-├── hooks/
-│   ├── useStreamingQuery.ts  # SSE streaming hook for real-time responses
-│   └── useLocalStorage.ts
+├── App.tsx             # Routes: / , /chat, /read, /about
+├── ChatPage.tsx        # Chat page; pieces in components/chat/
+├── ReadPage.tsx        # Reading page: contents + ReadingView
+├── components/         # ReaderPanel, PassageCard, ReadingView, TableOfContents, ReadingPaths, ...
+├── hooks/              # useStreamingQuery (SSE), useChatSessions, usePassageText, useReadingProgress, ...
+├── contexts/LanguageContext.tsx
+├── i18n/locales/       # en.json and fr.json; every UI string goes in both
 └── styles/theme.ts     # Centralized theme (browns/creams palette)
 
 backend/                # FastAPI + Python
-├── server.py           # Main API with streaming + non-streaming endpoints (FastAPI)
-├── config.py           # Centralized configuration (Pydantic BaseSettings)
-├── retrieval.py        # LangChain orchestration (Groq LLM, Cohere embeddings/rerank, RAG)
+├── server.py           # API: chat (SSE + plain), reading, health
+├── agent.py            # Router + LangGraph ReAct agent (5 Explore tools, 3 Reflect tools)
+├── retrieval.py        # Pinecone search, Cohere rerank, Groq answers
+├── corpus.py           # In-memory corpus for reading and free agent tools
+├── config.py           # Pydantic BaseSettings; the source of truth for defaults
 ├── text_utils.py       # Shared text cleaning (OCR artifact fixes)
-├── metadata.py         # Metadata extraction (characters, themes, reading time)
-├── connection_mapper.py # Semantic relationship building
-# (retrieval evaluation lives in the top-level evals/ harness)
-├── scripts/
-│   ├── sanitize_passages.py  # Clean & re-chunk parsed.json → parsed_clean.json
-│   ├── download_english_corpus.py  # Download EN from Standard Ebooks + PG Australia
-│   ├── download_french_corpus.py   # Download FR from Wikisource
-│   ├── align_sentences.py           # Sentence-level bilingual alignment (Cohere + DP)
-│   ├── verify_alignment.py         # Alignment quality verification
-│   ├── ingest_pinecone.py    # Data ingestion to Pinecone (supports bilingual)
-│   # (evaluate.py retired — use the top-level evals/ harness)
-├── .env.example        # Environment variable template
-├── parsed_clean_bilingual.json  # Bilingual passages (~12,924 passages, EN + FR)
-├── parsed_clean.json   # Sanitized EN-only passages (~12,764 passages, legacy)
+├── metadata.py, connection_mapper.py, test_metadata.py  # Old experiments, not used by the
+│                       #   server or tests; they need packages that are not installed
+├── scripts/            # Corpus pipeline (see Corpus above)
+├── tests/              # pytest, external services mocked
+├── requirements.in     # Direct dependencies; requirements.txt is compiled from it
+├── parsed_clean_bilingual.json  # 12,544 rows, 12,153 with English
+├── parsed_clean.json   # EN-only corpus (12,764 passages, legacy)
 └── reading_paths.json  # Guided reading paths
+
+evals/                  # Retrieval evaluation (gold set, harness, dated results)
 ```
 
 ## Key Technical Details
@@ -116,14 +111,15 @@ The RAG system uses LangChain for orchestration with API-based services:
 1. **Retrieval** - Pinecone vector search (k=20 candidates)
 2. **Reranking** - Cohere `rerank-v3.5` (narrows to top 5)
 3. **Embedding** - Cohere `embed-v4.0` (1536 dimensions)
-4. **Generation** - Groq API with Kimi K2 (`moonshotai/kimi-k2-instruct`, 131K context)
+4. **Generation** - Groq API (`llama-3.3-70b-versatile`)
+
+Queries that look like comparisons or several questions go to the agent instead (`route_query` in `agent.py`).
 
 ### Models
 - **Embedding:** Cohere `embed-v4.0` (1536-dim, via langchain-cohere CohereEmbeddings)
-- **LLM:** Groq API with Kimi K2 via langchain-groq ChatGroq (streaming supported)
+- **LLM:** `llama-3.3-70b-versatile` on Groq, via langchain-groq ChatGroq
 - **Reranker:** Cohere `rerank-v3.5` (two-stage retrieval for better relevance)
-- **Vector DB:** Pinecone (serverless, cosine similarity, 1536-dim index)
-- **NLP:** spaCy `en_core_web_sm` for entity extraction
+- **Vector DB:** Pinecone (serverless, cosine similarity, 1536-dim index), index `proust-index-v3`, namespaces `en` and `fr`
 
 ### API Endpoints
 
@@ -135,13 +131,16 @@ The RAG system uses LangChain for orchestration with API-based services:
 - `POST /api/explore_lost_time` - RAG retrieval, returns `{passages: [...], reply: "..."}`
 - `POST /api/reflect` - Introspective response, returns `{reply: "..."}`
 
+**Reading (no keys):** `GET /api/read/toc`, `/chapter`, `/passage_text`, `/locate`, `/paths`
+
 **Health:**
 - `GET /health` - Health check with Pinecone/LLM status
 
 ### SSE Event Format
 ```json
+{"type": "status", "status": "..."}    // What the agent is doing
+{"type": "sources", "passages": [...]} // Source passages, sent before the tokens
 {"type": "token", "token": "..."}      // Individual tokens
-{"type": "sources", "passages": [...]} // Source passages (RAG only)
 {"type": "done", "done": true}         // Stream complete
 {"type": "error", "error": "..."}      // Error message
 ```
@@ -150,11 +149,11 @@ The RAG system uses LangChain for orchestration with API-based services:
 
 Environment variables (see `backend/.env.example`):
 ```
-PINECONE_API_KEY      # Required - Pinecone API key
-GROQ_API_KEY          # Required - Groq API key (https://console.groq.com/)
-COHERE_API_KEY        # Required - Cohere API key (https://dashboard.cohere.com/)
-PINECONE_INDEX_NAME   # Default: "proust-index" (use "proust-index-v2" for bilingual)
-LLM_MODEL_NAME        # Default: "moonshotai/kimi-k2-instruct"
+PINECONE_API_KEY      # For search and answers - Pinecone API key
+GROQ_API_KEY          # For search and answers - Groq API key (https://console.groq.com/)
+COHERE_API_KEY        # For search and answers - Cohere API key (https://dashboard.cohere.com/)
+PINECONE_INDEX_NAME   # Default: "proust-index-v3"
+LLM_MODEL_NAME        # Default: "llama-3.3-70b-versatile"
 RETRIEVAL_K           # Default: 5 (final passages returned)
 RETRIEVAL_CANDIDATES  # Default: 20 (candidates fetched before reranking)
 ```

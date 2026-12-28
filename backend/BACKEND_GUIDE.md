@@ -34,9 +34,9 @@ In `retrieval.py`:
 ```python
 def stream_rag_response(query, passages, ...):
     # ... setup ...
+    yield {"type": "sources", "passages": [...]}          # first, so a proxy cannot drop it
     for chunk in llm.stream(prompt):           # LLM hands back chunks one at a time
         yield {"type": "token", "token": chunk.content}   # immediately sent to browser
-    yield {"type": "sources", "passages": [...]}
     yield {"type": "done", "done": True}
 ```
 
@@ -228,9 +228,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Config(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    pinecone_api_key: str = ""
-    llm_model_name: str = "moonshotai/kimi-k2-instruct"
-    retrieval_candidates: int = 20
+    PINECONE_API_KEY: str = ""
+    LLM_MODEL_NAME: str = "llama-3.3-70b-versatile"
+    RETRIEVAL_CANDIDATES: int = 20
 
 config = Config()   # reads .env on import
 ```
@@ -239,7 +239,7 @@ Usage throughout the codebase:
 ```python
 from config import config
 
-llm = ChatGroq(api_key=config.groq_api_key, model=config.llm_model_name)
+llm = ChatGroq(api_key=config.GROQ_API_KEY, model=config.LLM_MODEL_NAME)
 ```
 
 Pydantic automatically coerces types: if `RETRIEVAL_CANDIDATES=30` is a string in `.env`, it becomes the integer `30` in Python.

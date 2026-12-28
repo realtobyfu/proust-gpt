@@ -1,6 +1,6 @@
 # Future Features
 
-Features removed during cleanup. Notes on how to bring each back.
+Features removed during cleanup. Notes on how to bring each back. `parsed.json` and `server_enhanced.py`, mentioned below, are no longer in the repository.
 
 ## Removed Components
 
@@ -13,6 +13,7 @@ Reading stats dashboard (passages read, time spent, volumes visited).
 **To implement:** Store session stats in localStorage or backend. Aggregate from passage history and display in a sidebar or modal.
 
 ### ReadingPaths (`src/components/ReadingPaths.tsx`)
+**Back in the app** since July 2026, served by `/api/read/paths`.
 Curated reading path cards (e.g. "Memory & Time", "Love & Jealousy") using `reading_paths.json`.
 **To implement:** Import `reading_paths.json`, render as clickable cards that pre-fill queries or guide the user through a sequence of prompts.
 

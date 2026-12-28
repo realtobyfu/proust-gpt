@@ -1,6 +1,6 @@
 # ProustGPT Redesign Context: Two Modes + Agentic Orchestration
 
-Prepared from current codebase and git history in `/Users/realtobyfu/Documents/proust-gpt`.
+> Written from the code and git history at that time, and kept for history. See README.md for the current state.
 
 ## 1) Redesign Timeline From Git History (Key Commits)
 
