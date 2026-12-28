@@ -21,7 +21,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const { i18n } = useTranslation();
   const [language, setLanguageState] = useState(i18n.language || 'en');
   const [textLanguage, setTextLanguageState] = useState(
-    () => localStorage.getItem('proust-text-language') || 'en'
+    () => localStorage.getItem('proust-text-language') || i18n.language || 'en'
   );
 
   const setLanguage = (lang: string) => {

@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import styled from 'styled-components';
 import { useNavigate, Link } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import ProustImage from './assets/proust.jpg';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import ReadingPaths from './components/ReadingPaths';
+import { readApi } from '@read-api';
+import { PathStep, readUrl } from './api/types';
+import { IS_DEMO } from './demo/flag';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -92,12 +95,91 @@ const HeaderTitle = styled.h1`
 const SubHeader = styled.p`
   margin-left: 1rem;
   font-size: 1.2rem;
+  line-height: 1.6;
+  max-width: 34rem;
   color: #555;
-  margin-bottom: 20px;
+  margin-bottom: 1.75rem;
 
   @media (max-width: 768px) {
     margin-left: 0;
     font-size: 1.05rem;
+  }
+`;
+
+const StartBlock = styled.div`
+  margin: 0 0 2rem 1rem;
+
+  @media (max-width: 768px) {
+    margin-left: 0;
+  }
+`;
+
+const StartButton = styled(Link)`
+  display: inline-block;
+  padding: 0.9rem 1.6rem;
+  border-radius: 10px;
+  background: #8b4513;
+  color: #fff;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 500;
+  transition: background-color 0.2s ease;
+
+  &:hover {
+    background: #6b3410;
+  }
+
+  @media (max-width: 768px) {
+    display: block;
+    text-align: center;
+  }
+`;
+
+const StartNote = styled.p`
+  margin: 0.6rem 0 0;
+  font-size: 0.98rem;
+  color: #5f5648;
+`;
+
+const OtherWays = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin-top: 0.75rem;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 0.95rem;
+
+  a, button {
+    background: none;
+    border: none;
+    padding: 0.35rem 0;
+    font: inherit;
+    color: #8b4513;
+    text-decoration: underline;
+    cursor: pointer;
+
+    &:hover {
+      color: #6b3410;
+    }
+  }
+`;
+
+const DemoNote = styled.p`
+  max-width: 34rem;
+  margin: 1.5rem 1rem 2rem;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: #6e6459;
+
+  a {
+    color: #8b4513;
+    text-decoration: underline;
+  }
+
+  @media (max-width: 768px) {
+    margin-left: 0;
+    margin-right: 0;
   }
 `;
 
@@ -156,7 +238,7 @@ const SearchInput = styled.input`
   font-family: 'Georgia', serif;
 
   &::placeholder {
-    color: #a89888;
+    color: #6e6459;
     font-style: italic;
   }
 
@@ -296,30 +378,6 @@ const ProustSection = styled.div`
   }
 `;
 
-const MobileReadCta = styled(Link)`
-  display: none;
-
-  @media (max-width: 768px) {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    margin: 1.25rem 0 0.5rem;
-    padding: 12px 16px;
-    font-family: 'IBM Plex Sans', sans-serif;
-    font-size: 0.95rem;
-    color: #8b4513;
-    background: rgba(139, 69, 19, 0.06);
-    border: 1px solid #c4a882;
-    border-radius: 10px;
-    text-decoration: none;
-
-    &:hover {
-      background: rgba(139, 69, 19, 0.12);
-    }
-  }
-`;
-
 const ProustImageContainer = styled.img`
   width: 15rem;
   height: auto;
@@ -353,82 +411,6 @@ const NavLink = styled(Link)`
   font-size: 1rem;
   color: #333;
   text-decoration: none;
-
-  &:hover {
-    text-decoration: underline;
-  }
-`;
-
-const BilingualPromo = styled(Link)`
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 1rem 0 0 1rem;
-  font-family: 'IBM Plex Sans', sans-serif;
-  font-size: 0.82rem;
-  color: #6e6459;
-  text-decoration: none;
-  transition: color 0.15s ease;
-
-  &:hover {
-    color: #8b4513;
-  }
-
-  @media (max-width: 768px) {
-    margin-left: 0;
-  }
-`;
-
-const BilingualGlyph = styled.span`
-  display: inline-flex;
-  border: 1px solid #c4a882;
-  border-radius: 4px;
-  overflow: hidden;
-  font-size: 0.6rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  flex-shrink: 0;
-
-  span {
-    padding: 0.1rem 0.3rem;
-    color: #8b4513;
-  }
-  span + span {
-    border-left: 1px solid #c4a882;
-    color: #5f5648;
-  }
-`;
-
-const GuidanceToggle = styled.button`
-  background: none;
-  border: none;
-  color: #8b4513;
-  font-family: 'IBM Plex Sans', serif;
-  font-size: 0.9rem;
-  cursor: pointer;
-  text-decoration: underline;
-  position: fixed;
-  bottom: 3rem;
-  left: 2rem;
-  padding: 0.5rem 0;
-  -webkit-tap-highlight-color: transparent;
-  user-select: none;
-  z-index: 100;
-
-  &:hover {
-    color: #6b3410;
-  }
-`;
-
-const ReadLink = styled(Link)`
-  font-family: 'IBM Plex Sans', sans-serif;
-  font-size: 0.95rem;
-  color: #8b4513;
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.75rem;
 
   &:hover {
     text-decoration: underline;
@@ -498,10 +480,11 @@ const LandingPage: React.FC = () => {
   const [inputValue, setInputValue] = useState('');
   const [showPaths, setShowPaths] = useState(false);
   const [hasHistory, setHasHistory] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const exploreChips = useMemo(() => shuffleArray(EXPLORE_PROMPTS).slice(0, 3), []);
   const reflectChips = useMemo(() => shuffleArray(REFLECT_PROMPTS).slice(0, 2), []);
+
+  const topics = (t('search.topics', { returnObjects: true }) as unknown as string[]).slice(0, 4);
 
   useEffect(() => {
     try {
@@ -511,26 +494,25 @@ const LandingPage: React.FC = () => {
     } catch { /* ignore */ }
   }, []);
 
-  // autoFocus only on desktop
-  useEffect(() => {
-    if (window.innerWidth >= 1025 && inputRef.current) {
-      inputRef.current.focus();
-    }
-  }, []);
+  const explore = (query: string) => {
+    if (IS_DEMO) navigate(`/search?${new URLSearchParams({ q: query })}`);
+    else navigate('/chat', { state: { mode: 'explore_lost_time', prompt: query } });
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputValue.trim()) return;
-    navigate('/chat', { state: { mode: 'explore_lost_time', prompt: inputValue.trim() } });
+    explore(inputValue.trim());
   };
 
   const handleChipClick = (mode: string, prompt: string) => {
     navigate('/chat', { state: { mode, prompt } });
   };
 
-  const handleSelectPathModule = (prompt: string) => {
+  const handleSelectStep = (step: PathStep) => {
     setShowPaths(false);
-    navigate('/chat', { state: { mode: 'explore_lost_time', prompt } });
+    if (step.location) navigate(readUrl(step.location));
+    else if (step.prompt) explore(step.prompt);
   };
 
   return (
@@ -545,14 +527,28 @@ const LandingPage: React.FC = () => {
         <ContentColumn>
           <HeaderTitle>{t('common.proustGpt')}</HeaderTitle>
           <SubHeader>{t('landing.subtitle')}</SubHeader>
-          <Question>{t('landing.question')}</Question>
+
+          <StartBlock>
+            <StartButton to={readUrl(readApi.startAt)}>
+              {t(IS_DEMO ? 'landing.startMadeleine' : 'landing.startFirstPage')}
+            </StartButton>
+            <StartNote>{t(IS_DEMO ? 'landing.startMadeleineNote' : 'landing.startFirstPageNote')}</StartNote>
+            <OtherWays>
+              <button onClick={() => setShowPaths(true)} aria-haspopup="dialog">
+                {t('landing.newToProust')}
+              </button>
+              <Link to="/read">{t('landing.browseVolumes')}</Link>
+            </OtherWays>
+          </StartBlock>
+
+          <Question>{t(IS_DEMO ? 'landing.searchQuestion' : 'landing.question')}</Question>
 
           <SearchForm onSubmit={handleSearchSubmit}>
             <SearchInputPill>
               <SearchInput
-                ref={inputRef}
                 type="text"
-                placeholder={t('landing.placeholder')}
+                placeholder={t(IS_DEMO ? 'search.placeholder' : 'landing.placeholder')}
+                aria-label={t(IS_DEMO ? 'search.title' : 'landing.question')}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
               />
@@ -564,80 +560,69 @@ const LandingPage: React.FC = () => {
             </SearchInputPill>
           </SearchForm>
 
-          <ButtonContainer>
-            {exploreChips.map((chip) => (
-              <Button
-                key={chip.textKey}
-                $mode="explore"
-                onClick={() => handleChipClick('explore_lost_time', t(chip.promptKey))}
-              >
-                {t(chip.textKey)}
-              </Button>
-            ))}
-          </ButtonContainer>
+          {IS_DEMO ? (
+            <>
+              <ButtonContainer>
+                {topics.map(topic => (
+                  <Button key={topic} $mode="explore" onClick={() => explore(topic)}>
+                    {topic}
+                  </Button>
+                ))}
+              </ButtonContainer>
+              <DemoNote>
+                <Trans i18nKey="landing.demoNote" components={[<Link to="/about" />]} />
+              </DemoNote>
+            </>
+          ) : (
+            <>
+              <ButtonContainer>
+                {exploreChips.map((chip) => (
+                  <Button
+                    key={chip.textKey}
+                    $mode="explore"
+                    onClick={() => handleChipClick('explore_lost_time', t(chip.promptKey))}
+                  >
+                    {t(chip.textKey)}
+                  </Button>
+                ))}
+              </ButtonContainer>
 
-          <ModeDivider>
-            <ModeDividerText>{t('landing.divider')}</ModeDividerText>
-          </ModeDivider>
+              <ModeDivider>
+                <ModeDividerText>{t('landing.divider')}</ModeDividerText>
+              </ModeDivider>
 
-          <ButtonContainer $noWrap>
-            {reflectChips.map((chip) => (
-              <Button
-                key={chip.textKey}
-                $mode="reflect"
-                onClick={() => handleChipClick('reflect', t(chip.promptKey))}
-              >
-                {t(chip.textKey)}
-              </Button>
-            ))}
-            <NewChatChip onClick={() => navigate('/chat', { state: { mode: 'reflect', prompt: '' } })}>
-              +
-            </NewChatChip>
-          </ButtonContainer>
-
-          <MobileReadCta to="/read">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                 stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-                 strokeLinejoin="round">
-              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
-              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
-            </svg>
-            {t('common.beginReading')}
-          </MobileReadCta>
-
-          <BilingualPromo to="/read">
-            <BilingualGlyph aria-hidden="true"><span>FR</span><span>EN</span></BilingualGlyph>
-            {t('landing.bilingualNote')}
-          </BilingualPromo>
+              <ButtonContainer $noWrap>
+                {reflectChips.map((chip) => (
+                  <Button
+                    key={chip.textKey}
+                    $mode="reflect"
+                    onClick={() => handleChipClick('reflect', t(chip.promptKey))}
+                  >
+                    {t(chip.textKey)}
+                  </Button>
+                ))}
+                <NewChatChip aria-label={t('chat.newConversation')} onClick={() => navigate('/chat', { state: { mode: 'reflect', prompt: '' } })}>
+                  +
+                </NewChatChip>
+              </ButtonContainer>
+            </>
+          )}
         </ContentColumn>
 
         <ProustSection>
           <ProustImageContainer src={ProustImage} alt="Marcel Proust" />
-          <ReadLink to="/read">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-                 stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-                 strokeLinejoin="round">
-              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
-              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
-            </svg>
-            {t('common.beginReading')}
-          </ReadLink>
         </ProustSection>
       </MainRow>
-
-      <GuidanceToggle onClick={() => setShowPaths(true)} aria-haspopup="dialog">
-        {t('landing.newToProust')}
-      </GuidanceToggle>
 
       {showPaths && (
         <ReadingPaths
           onClose={() => setShowPaths(false)}
-          onSelectModule={handleSelectPathModule}
+          onSelectStep={handleSelectStep}
         />
       )}
 
-      {hasHistory && (
-        <FloatingChatButton onClick={() => navigate('/chat', { state: { resumeLastSession: true } })}>
+      {!IS_DEMO && hasHistory && (
+        <FloatingChatButton aria-label={t('chat.conversations')} onClick={() => navigate('/chat', { state: { resumeLastSession: true } })}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
                stroke="currentColor" strokeWidth="2" strokeLinecap="round"
                strokeLinejoin="round">

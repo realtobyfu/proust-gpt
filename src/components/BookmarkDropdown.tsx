@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import styled from 'styled-components';
 import { useTranslation } from 'react-i18next';
 import { Bookmark } from '../types';
+import { displayName } from '../utils/frenchNames';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface BookmarkDropdownProps {
   bookmarks: Bookmark[];
@@ -45,6 +47,12 @@ const Dropdown = styled.div`
 
   scrollbar-width: thin;
   scrollbar-color: #d4ccc3 transparent;
+
+  @media (max-width: 768px) {
+    right: auto;
+    left: 0;
+    width: min(320px, calc(100vw - 2rem));
+  }
   &::-webkit-scrollbar { width: 4px; }
   &::-webkit-scrollbar-track { background: transparent; }
   &::-webkit-scrollbar-thumb { background: #d4ccc3; border-radius: 2px; }
@@ -54,7 +62,7 @@ const DropdownHeader = styled.div`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #999;
+  color: #6e6459;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   padding: 0.4rem 0.75rem 0.3rem;
@@ -97,17 +105,18 @@ const ItemText = styled.div`
 const EmptyMessage = styled.div`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.82rem;
-  color: #aaa;
+  color: #6e6459;
   padding: 1rem 0.75rem;
   text-align: center;
 `;
 
 const BookmarkDropdown: React.FC<BookmarkDropdownProps> = ({ bookmarks, onNavigate }) => {
   const { t } = useTranslation();
+  const { language } = useLanguage();
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
-  // Close on click outside
+  // Close on click outside or Escape
   useEffect(() => {
     if (!open) return;
     const handleClick = (e: MouseEvent) => {
@@ -115,8 +124,15 @@ const BookmarkDropdown: React.FC<BookmarkDropdownProps> = ({ bookmarks, onNaviga
         setOpen(false);
       }
     };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [open]);
 
   const sorted = [...bookmarks].sort(
@@ -125,7 +141,12 @@ const BookmarkDropdown: React.FC<BookmarkDropdownProps> = ({ bookmarks, onNaviga
 
   return (
     <Wrapper ref={wrapperRef}>
-      <TriggerButton onClick={() => setOpen(!open)} title="Saved passages">
+      <TriggerButton
+        onClick={() => setOpen(!open)}
+        title={t('bookmarks.savedPassages')}
+        aria-label={`${t('bookmarks.savedPassages')} (${bookmarks.length})`}
+        aria-expanded={open}
+      >
         &#9733; {bookmarks.length > 0 && bookmarks.length}
       </TriggerButton>
       {open && (
@@ -146,7 +167,7 @@ const BookmarkDropdown: React.FC<BookmarkDropdownProps> = ({ bookmarks, onNaviga
                 }}
                 title={bm.index == null ? t('bookmarks.positionUnknown') : bm.text.slice(0, 200)}
               >
-                <ItemSource>{bm.book} &mdash; {bm.chapter}</ItemSource>
+                <ItemSource>{displayName(bm.book, language)} &mdash; {displayName(bm.chapter, language)}</ItemSource>
                 <ItemText>{bm.text}</ItemText>
               </Item>
             ))

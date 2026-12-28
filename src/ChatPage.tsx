@@ -12,6 +12,8 @@ import { useLocalStorage } from './hooks/useLocalStorage';
 import { useChatSessions, Message } from './hooks/useChatSessions';
 import { Bookmark, bookmarkMatches } from './types';
 import { copyToClipboard } from './utils/clipboard';
+import { readApi } from '@read-api';
+import { readUrl } from './api/types';
 
 const STREAM_DEBUG = import.meta.env.DEV || import.meta.env.VITE_STREAM_DEBUG === 'true';
 
@@ -563,20 +565,7 @@ const ChatPage: React.FC = () => {
   const handleReadInContext = useCallback(async (passage: Passage) => {
     if (passage.index == null) return;
     try {
-      const apiBase = import.meta.env.VITE_API_BASE_URL || '';
-      const res = await fetch(`${apiBase}/api/read/locate?index=${passage.index}`);
-      const data = await res.json();
-      if (data.error) {
-        console.error('Failed to locate passage:', data.error);
-        return;
-      }
-      const params = new URLSearchParams({
-        volume: data.volume.toString(),
-        chapter: data.chapter,
-        page: data.page.toString(),
-        passageIndex: data.passageIndex.toString(),
-      });
-      navigate(`/read?${params}`);
+      navigate(readUrl(await readApi.locate(passage.index)));
     } catch (err) {
       console.error('Failed to locate passage:', err);
     }

@@ -16,19 +16,17 @@
     "search": "Rechercher",
     "beginReading": "Commencer la lecture",
     "hide": "Masquer",
-    "vol": "Vol."
+    "vol": "Vol.",
+    "language": "Langue"
   },
   "landing": {
-    "subtitle": "Explorez la littérature de Proust avec l'IA",
+    "subtitle": "Lisez et parcourez À la recherche du temps perdu de Marcel Proust : les sept volumes, en français et en traduction anglaise.",
     "question": "Que souhaitez-vous explorer ?",
     "placeholder": "Posez une question sur un thème, un personnage ou un passage...",
     "divider": "ou réfléchissez à votre propre expérience",
-    "newToProust": "Nouveau chez Proust ?",
-    "guidance": "Commencez par <em>Du côté de chez Swann</em>, le premier volume. Suivez les souvenirs d'enfance du jeune Marcel à Combray. Découvrez la célèbre <1>scène de la madeleine</1> qui révèle la nature de la mémoire involontaire. Ou explorez tout thème, personnage ou passage qui vous intéresse.",
-    "bilingualNote": "Lisez chaque passage côte à côte, en français original de Proust et en anglais.",
+    "newToProust": "Vous découvrez Proust ? Suivez un parcours guidé",
     "guidedPathsTitle": "Parcours de lecture guidés",
-    "guidedPathsIntro": "Nouveau chez Proust ? Suivez un parcours guidé à travers le roman, un passage à la fois.",
-    "viewPaths": "Découvrir les parcours guidés",
+    "guidedPathsIntro": "Quelques passages dans un bon ordre, avec une ligne sur chacun. Ouvrez-en un et poursuivez la lecture.",
     "pathStepsLabel": "{{count}} étapes",
     "pathStartStep": "Explorer ce passage",
     "pathsLoadError": "Impossible de charger les parcours pour le moment.",
@@ -76,7 +74,15 @@
       "moment": "Il y a un moment que j'aimerais revivre",
       "misremember": "J'ai réalisé que je me souvenais mal de quelque chose",
       "outgrowing": "Le deuil discret de ne plus être celui qu'on était"
-    }
+    },
+    "browseVolumes": "Parcourir les sept volumes",
+    "startMadeleine": "Commencer par la madeleine",
+    "startMadeleineNote": "Une page célèbre pour commencer : du thé et un gâteau font revivre une enfance.",
+    "startFirstPage": "Commencer par la première page",
+    "startFirstPageNote": "« Longtemps, je me suis couché de bonne heure. »",
+    "searchQuestion": "Ou cherchez quelque chose dans le livre",
+    "demoNote": "Cette version fonctionne entièrement dans votre navigateur. Elle trouve des passages du livre et ne rédige pas de réponses. <0>Ce qu’ajoute l’application complète</0>",
+    "pathReadStep": "Lire ce passage"
   },
   "chat": {
     "exploringMode": "Exploration d'À la recherche du temps perdu",
@@ -178,7 +184,8 @@
     "nextChapter": "Chapitre suivant",
     "bilingualHide": "Masquer la traduction",
     "bilingualShow": "Afficher la traduction côte à côte",
-    "bilingualTocNote": "Ouvrez un chapitre et activez EN + FR pour lire le français original de Proust côte à côte."
+    "bilingualTocNote": "Ouvrez un chapitre et choisissez EN + FR pour lire le français de Proust à côté de l'anglais. Quelques passages n'ont pas encore leur texte français : c'est indiqué.",
+    "loadFailed": "Le texte n’a pas pu être chargé. Vérifiez votre connexion ou essayez un navigateur plus récent."
   },
   "about": {
     "title": "À propos de ProustGPT",
@@ -192,16 +199,23 @@
     "exploreLostTime": "<strong>Explorer le Temps perdu</strong> — Posez une question ou nommez un thème, et ProustGPT recherche dans le texte intégral les passages pertinents. Il utilise la génération augmentée par la recherche (RAG) pour ancrer chaque réponse dans les propres mots de Proust.",
     "reflectOnMyDay": "<strong>Réfléchir sur ma journée</strong> — Décrivez un moment de votre vie, et ProustGPT répond dans le style introspectif et riche de Proust lui-même, établissant des liens entre votre expérience et les thèmes du roman.",
     "bilingualTitle": "Lecture bilingue",
-    "bilingualDesc": "Chaque chapitre peut être lu côte à côte, dans la traduction anglaise de Scott Moncrieff et le français original de Proust. Ouvrez un chapitre dans la vue Lire et activez « EN + FR ».",
+    "bilingualDesc": "Chaque chapitre peut être lu côte à côte, dans la traduction anglaise et dans le français original de Proust. Ouvrez un chapitre dans la vue Lire et choisissez « EN + FR ». Quelques passages n'ont pas encore leur texte français : c'est indiqué.",
     "backToHome": "Retour à l'accueil",
     "translationTitle": "Traduction",
     "translationWork": "À LA RECHERCHE DU TEMPS PERDU",
     "translationVolumes": "VOLUMES 1 À 7",
     "translationOriginal": "Titre original : À la Recherche du Temps Perdu (1913–1927)",
     "translationMoncrieff": "Traduction : C. K. Scott Moncrieff (1889–1930) — vol. 1 à 6",
-    "translationSchiff": "Sydney Schiff (1868–1944) — vol. 7",
-    "translationPublisher": "2016 © Centaur Editions",
-    "madeBy": "Créé par <0>Tobias Fu</0>, 2024–26"
+    "translationSchiff": "Stephen Hudson (Sydney Schiff, 1868–1944) — vol. 7",
+    "translationPublisher": "Texte anglais : Standard Ebooks (vol. 1 à 6), Project Gutenberg Australia (vol. 7)",
+    "madeBy": "Créé par <0>Tobias Fu</0>, 2024–26",
+    "translationFrenchSource": "Texte français : Wikisource",
+    "demoTitle": "Ce que vous utilisez",
+    "demoRead": "<strong>Lire</strong> et <strong>Rechercher</strong> fonctionnent entièrement dans votre navigateur : il n’y a ni serveur ni compte. Vos signets et votre position dans le livre restent dans ce navigateur.",
+    "demoSearch": "La recherche compare des mots, pas des idées. Elle trouvera « aubépines » ou une phrase dont vous vous souvenez à moitié, mais elle ne comprend pas une question.",
+    "fullTitle": "Ce qu’ajoute l’application complète",
+    "fullIntro": "L’application complète a besoin d’un serveur et de services de langage payants ; elle ne fait donc pas partie de cette page. Son code est <0>sur GitHub</0>, avec une <1>description de son fonctionnement (en anglais)</1>. Elle ajoute deux choses :",
+    "demoDesc1": "ProustGPT est un projet pour explorer <em>À la recherche du temps perdu</em> de Marcel Proust, en français et en anglais. Cette version permet de lire les sept volumes et de chercher dans leur texte."
   },
   "passage": {
     "bookmarkAdd": "Ajouter un signet",
@@ -213,11 +227,45 @@
     "goToPassage": "Aller au passage {{number}}",
     "frenchUnavailable": "(Texte français indisponible pour ce passage)",
     "seeOriginal": "voir l'original",
-    "seeTranslation": "voir la traduction"
+    "seeTranslation": "voir la traduction",
+    "frenchUnavailableShowingEnglish": "(Pas de texte français pour ce passage : voici la traduction anglaise)"
   },
   "bookmarks": {
     "savedPassages": "Passages enregistrés",
     "noSavedPassages": "Aucun passage enregistré",
     "positionUnknown": "Position inconnue"
+  },
+  "search": {
+    "title": "Chercher dans le livre",
+    "note": "Trouve des passages d’après leurs mots, dans les sept volumes. Les résultats sont le texte de Proust (ou sa traduction anglaise) ; aucune IA ne résume ni ne répond.",
+    "placeholder": "Quelques mots, ou une phrase dont vous vous souvenez",
+    "searchIn": "Chercher dans :",
+    "english": "la traduction anglaise",
+    "french": "le texte français",
+    "tryOne": "Quelques mots à essayer :",
+    "topics": [
+      "madeleine",
+      "aubépines",
+      "petite phrase de Vinteuil",
+      "jalousie",
+      "clochers de Martinville",
+      "sommeil et rêves",
+      "petit pan de mur jaune",
+      "grand-mère téléphone",
+      "pavés inégaux"
+    ],
+    "loading": "Chargement du texte du livre, la première fois seulement : chapitre {{loaded}} sur {{total}}",
+    "failed": "Le texte du livre n’a pas pu être chargé.",
+    "nothing": "Aucun passage ne contient les mots « {{query}} ».",
+    "tryFrench": "Chercher dans le texte français",
+    "tryEnglish": "Chercher dans la traduction anglaise",
+    "more": "Afficher d’autres passages",
+    "browse": "Ou <0>parcourez les sept volumes</0>.",
+    "closest_one": "Le passage le plus proche de « {{query}} »",
+    "closest_other": "Les {{count}} passages les plus proches de « {{query}} »",
+    "closest_many": "Les {{count}} passages les plus proches de « {{query}} »",
+    "inOrder_one": "Un passage avec « {{query}} »",
+    "inOrder_other": "{{count}} passages avec « {{query}} », dans l’ordre du livre",
+    "inOrder_many": "{{count}} passages avec « {{query}} », dans l’ordre du livre"
   }
 }

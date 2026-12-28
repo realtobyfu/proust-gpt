@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -7,16 +7,15 @@ import { useReadingProgress } from '../hooks/useReadingProgress';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { formatPassageText } from '../utils/formatPassageText';
 import { Bookmark, bookmarkMatches } from '../types';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const PASSAGES_PER_PAGE = 20;
+import { readApi } from '@read-api';
+import { ChapterNav, ChapterPage, PASSAGES_PER_PAGE, ReadPassage } from '../api/types';
+import { IS_DEMO } from '../demo/flag';
 
 const Container = styled.div<{ $wide?: boolean }>`
-  max-width: ${props => props.$wide ? '1200px' : '780px'};
+  max-width: ${props => props.$wide ? '1120px' : '780px'};
   margin: 0 auto;
   padding: 1.5rem 1rem 2rem;
   position: relative;
-  transition: max-width 0.3s ease;
 `;
 
 const ChapterTitle = styled.h2`
@@ -41,12 +40,14 @@ const ProgressBarContainer = styled.div`
   padding: 0;
 `;
 
-const ProgressLabel = styled.div`
+const ReadingBar = styled.div`
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  padding: 0.2rem 1rem 0.15rem;
+  gap: 0.75rem;
+  padding: 0.3rem 1rem;
   font-family: 'IBM Plex Sans', sans-serif;
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   color: #6e6459;
 `;
 
@@ -62,17 +63,19 @@ const ProgressFill = styled.div<{ $percent: number }>`
   transition: width 0.15s ease;
 `;
 
-const PassageBlock = styled.div<{ $highlighted?: boolean }>`
+const PassageBlock = styled.div`
   position: relative;
   margin-bottom: 0.6rem;
-  transition: border-left-color 0.3s ease, background 0.3s ease, padding-left 0.3s ease;
-  border-left: 3px solid ${props => props.$highlighted ? '#8b4513' : 'transparent'};
-  background: ${props => props.$highlighted ? 'rgba(139, 69, 19, 0.06)' : 'transparent'};
-  padding-left: ${props => props.$highlighted ? '0.75rem' : '0'};
 
-  &:hover .passage-actions {
+  &:hover .passage-actions,
+  &:focus-within .passage-actions {
     opacity: 1;
   }
+`;
+
+const PassageSpan = styled.span<{ $highlighted: boolean }>`
+  background: ${props => props.$highlighted ? 'rgba(139, 69, 19, 0.12)' : 'transparent'};
+  transition: background 0.8s ease;
 `;
 
 const PassageText = styled.p`
@@ -92,21 +95,12 @@ const ParagraphNumber = styled.span`
   top: 0.55rem;
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.65rem;
-  color: #ccc;
+  color: #a89888;
   user-select: none;
 
   @media (max-width: 768px) {
     display: none;
   }
-`;
-
-const Divider = styled.div`
-  text-align: center;
-  color: #d4ccc3;
-  font-size: 0.8rem;
-  letter-spacing: 0.5em;
-  padding: 0.8rem 0;
-  user-select: none;
 `;
 
 const PassageActions = styled.div`
@@ -120,7 +114,7 @@ const PassageActions = styled.div`
   transition: opacity 0.15s ease;
   white-space: nowrap;
 
-  @media (max-width: 768px) {
+  @media (max-width: 960px) {
     opacity: 1;
     position: static;
     flex-direction: row;
@@ -134,7 +128,7 @@ const ActionButton = styled.button<{ $active?: boolean }>`
   border: none;
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.75rem;
-  color: ${props => props.$active ? '#8b4513' : '#bbb'};
+  color: ${props => props.$active ? '#8b4513' : '#6e6459'};
   cursor: pointer;
   padding: 0.2rem 0.4rem;
   border-radius: 3px;
@@ -159,56 +153,18 @@ const PageInfo = styled.span`
   color: #6e6459;
 `;
 
-const SideArrow = styled.button<{ $side: 'left' | 'right'; $visible: boolean }>`
-  position: fixed;
-  bottom: 3rem;
-  ${props => props.$side === 'left' ? 'left: calc(50% - 540px)' : 'right: calc(50% - 540px)'};
-  background: none;
-  border: none;
-  padding: 0.5rem;
-  color: #8b4513;
-  cursor: pointer;
-  font-size: 2.2rem;
-  line-height: 1;
-  z-index: 15;
-  opacity: ${props => props.$visible ? 1 : 0};
-  pointer-events: ${props => props.$visible ? 'auto' : 'none'};
-  transition: color 0.15s, opacity 0.3s ease;
-
-  &:hover {
-    color: #6b3410;
-  }
-
-  &:disabled {
-    color: #d4ccc3;
-    cursor: default;
-  }
-
-  @media (max-width: 1100px) {
-    ${props => props.$side === 'left' ? 'left: 1rem' : 'right: 1rem'};
-  }
-
-  @media (max-width: 900px) {
-    display: none;
-  }
+const PageNav = styled.nav`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 3rem;
 `;
 
-// Bottom pagination bar for phones/tablets (the fixed SideArrows are hidden < 900px).
-const MobileNav = styled.nav`
-  display: none;
-
-  @media (max-width: 900px) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    max-width: 780px;
-    margin: 0 auto;
-    padding: 0.75rem 1rem 2.5rem;
-  }
-`;
-
-const MobileNavButton = styled.button`
+const PageNavButton = styled.button`
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -234,11 +190,15 @@ const MobileNavButton = styled.button`
   }
 `;
 
-const MobileNavInfo = styled.span`
+const PageNavInfo = styled.span`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.8rem;
   color: #6e6459;
   white-space: nowrap;
+
+  @media (max-width: 600px) {
+    display: none; /* the bar at the top says it already */
+  }
 `;
 
 const BackButton = styled.button`
@@ -254,7 +214,7 @@ const BackButton = styled.button`
   padding: 0.2rem 0;
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.82rem;
-  color: #999;
+  color: #6e6459;
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.15s ease;
@@ -274,23 +234,8 @@ const LoadingState = styled.div`
   padding: 2rem;
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.9rem;
-  color: #999;
+  color: #6e6459;
 `;
-
-interface Passage {
-  book: string;
-  chapter: string;
-  text: string;
-  text_fr?: string;
-  text_unavailable?: boolean;
-  volume: number;
-  index: number;
-}
-
-interface ChapterNav {
-  volume: number;
-  chapter: string;
-}
 
 interface ReadingViewProps {
   volume: number;
@@ -305,7 +250,7 @@ interface ReadingViewProps {
 const UnavailableNote = styled.span`
   font-family: 'IBM Plex Sans', sans-serif;
   font-size: 0.8rem;
-  color: #999;
+  color: #6e6459;
   font-style: italic;
   display: block;
   margin-top: 0.25rem;
@@ -315,10 +260,10 @@ const BilingualToggle = styled.button<{ $active: boolean }>`
   background: none;
   border: 1px solid ${props => props.$active ? '#8b4513' : '#d4ccc3'};
   border-radius: 4px;
-  padding: 0.2rem 0.5rem;
+  padding: 0.3rem 0.6rem;
   font-family: 'IBM Plex Sans', sans-serif;
-  font-size: 0.7rem;
-  color: ${props => props.$active ? '#8b4513' : '#aaa'};
+  font-size: 0.78rem;
+  color: ${props => props.$active ? '#8b4513' : '#6e6459'};
   cursor: pointer;
   transition: all 0.15s ease;
   white-space: nowrap;
@@ -367,6 +312,9 @@ const SecondaryPassageText = styled.p`
   padding: 0.5rem 0;
 `;
 
+/** The French was asked for and this passage has none. */
+const lacksFrench = (p: ReadPassage) => p.text_unavailable || p.text_fr === null || p.text_fr === '';
+
 const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavigateToToc, onNavigate, highlightPassageIndex }) => {
   const { t } = useTranslation();
   const { textLanguage } = useLanguage();
@@ -374,71 +322,79 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
   const { setPageProgress } = useReadingProgress();
   const [bookmarks, setBookmarks] = useLocalStorage<Bookmark[]>('proust-bookmarks', []);
 
-  const [passages, setPassages] = useState<Passage[]>([]);
-  const [totalInChapter, setTotalInChapter] = useState(0);
-  const [volumeName, setVolumeName] = useState('');
-  const [chapterName, setChapterName] = useState('');
-  const [, setVolumeNameEn] = useState('');
-  const [chapterNameEn, setChapterNameEn] = useState('');
-  const [prevChapter, setPrevChapter] = useState<ChapterNav | null>(null);
-  const [nextChapter, setNextChapter] = useState<ChapterNav | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [initialLoad, setInitialLoad] = useState(true);
-  const [atBottom, setAtBottom] = useState(false);
-  const [bilingual, setBilingual] = useLocalStorage<boolean>('proust-bilingual', false);
+  const [bilingualPreferred, setBilingual] = useLocalStorage<boolean>('proust-bilingual', false);
+  // What is on screen. It stays there while another language loads, so the
+  // reader's place on the page can be kept.
+  const [shown, setShown] = useState<{ page: ChapterPage; bilingual: boolean; lang: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // Highlight-on-arrival state (I6 — replaces direct DOM style mutation).
   const [highlightActive, setHighlightActive] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const highlightRef = useRef<HTMLDivElement | null>(null);
-  const totalPages = Math.max(1, Math.ceil(totalInChapter / PASSAGES_PER_PAGE));
+  const highlightRef = useRef<HTMLSpanElement | null>(null);
+  const shownPlaceRef = useRef('');
+  const keepPassageRef = useRef<number | null>(null);
+
+  const bilingual = shown?.bilingual ?? bilingualPreferred;
+  const shownLanguage = shown?.lang ?? textLanguage;
+  const passages = useMemo(() => shown?.page.passages ?? [], [shown]);
+  const prevChapter = shown?.page.prev_chapter ?? null;
+  const nextChapter = shown?.page.next_chapter ?? null;
+  const totalPages = Math.max(1, Math.ceil((shown?.page.total_in_chapter ?? 0) / PASSAGES_PER_PAGE));
   const isFirstPage = page === 0;
   const isLastPage = page >= totalPages - 1;
 
-  const fetchPassages = useCallback(async (vol: number, ch: string, pageNum: number, lang: string) => {
-    setLoading(true);
-    try {
-      const offset = pageNum * PASSAGES_PER_PAGE;
-      const params = new URLSearchParams({
-        volume: vol.toString(),
-        chapter: ch,
-        offset: offset.toString(),
-        limit: PASSAGES_PER_PAGE.toString(),
-        lang,
-      });
-      const res = await fetch(`${API_BASE_URL}/api/read/chapter?${params}`);
-      const data = await res.json();
-
-      if (data.error) {
-        console.error('Chapter not found:', data.error);
-        return;
+  /** The passage at the top of the window. */
+  const passageAtTop = (): number | null => {
+    const blocks = containerRef.current?.querySelectorAll<HTMLElement>('[data-passage-indices]') ?? [];
+    for (const block of blocks) {
+      if (block.getBoundingClientRect().bottom > 60) {
+        return parseInt(block.dataset.passageIndices!, 10);
       }
-
-      setPassages(data.passages);
-      setTotalInChapter(data.total_in_chapter);
-      setVolumeName(data.volume_name);
-      setChapterName(data.chapter_name);
-      setVolumeNameEn(data.volume_name_en || '');
-      setChapterNameEn(data.chapter_name_en || '');
-      setPrevChapter(data.prev_chapter);
-      setNextChapter(data.next_chapter);
-    } catch (err) {
-      console.error('Failed to fetch passages:', err);
-    } finally {
-      setLoading(false);
-      setInitialLoad(false);
     }
-  }, []);
+    return null;
+  };
 
-  // Fetch passages when volume/chapter/page/language changes
+  // Load the page of text when the place or the language changes
   useEffect(() => {
-    setInitialLoad(true);
-    const lang = bilingual ? 'both' : textLanguage;
-    fetchPassages(volume, chapter, page, lang);
-    if (highlightPassageIndex == null) {
-      window.scrollTo(0, 0);
+    let stale = false;
+    const place = JSON.stringify([volume, chapter, page]);
+    const samePlace = shownPlaceRef.current === place;
+    const lang = bilingualPreferred ? 'both' : textLanguage === 'fr' ? 'fr' : 'en';
+    setFailed(false);
+    if (!samePlace) {
+      setShown(null);
+      if (highlightPassageIndex == null) window.scrollTo(0, 0);
     }
-  }, [volume, chapter, page, textLanguage, bilingual, fetchPassages, highlightPassageIndex]);
+    readApi.getChapter(volume, chapter, page, lang)
+      .then(data => {
+        if (stale) return;
+        keepPassageRef.current = samePlace && window.scrollY > 0 ? passageAtTop() : null;
+        shownPlaceRef.current = place;
+        setShown({ page: data, bilingual: bilingualPreferred, lang: textLanguage });
+      })
+      .catch(err => {
+        console.error('Failed to load the chapter:', err);
+        if (stale) return;
+        shownPlaceRef.current = '';
+        setShown(null);
+        setFailed(true);
+      });
+    return () => { stale = true; };
+    // The highlighted passage only decides where to scroll, not what to load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [volume, chapter, page, textLanguage, bilingualPreferred, attempt]);
+
+  // After a change of language, put the same passage back at the top
+  useLayoutEffect(() => {
+    const index = keepPassageRef.current;
+    keepPassageRef.current = null;
+    if (index == null) return;
+    const block = [...(containerRef.current?.querySelectorAll<HTMLElement>('[data-passage-indices]') ?? [])]
+      .find(el => el.dataset.passageIndices!.split(',').includes(String(index)));
+    if (block) window.scrollBy(0, block.getBoundingClientRect().top - 40);
+  }, [shown]);
 
   // Track reading progress — single atomic update per page load
   useEffect(() => {
@@ -447,32 +403,22 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passages]);
 
-  // Show navigation arrows only when scrolled near the bottom
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrollBottom = window.innerHeight + window.scrollY;
-      const threshold = document.documentElement.scrollHeight - 150;
-      setAtBottom(scrollBottom >= threshold);
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
   // Merge consecutive chunks that belong to the same paragraph
   const mergedPassages = useMemo(() => {
     if (passages.length === 0) return [];
 
-    const groups: Passage[][] = [];
-    let currentGroup: Passage[] = [passages[0]];
+    const groups: ReadPassage[][] = [];
+    let currentGroup: ReadPassage[] = [passages[0]];
 
     for (let i = 1; i < passages.length; i++) {
       const prev = currentGroup[currentGroup.length - 1];
       const curr = passages[i];
       const prevText = prev.text.trim();
 
-      // Merge if consecutive indices and previous doesn't end with sentence-ending punctuation
+      // Merge if consecutive indices and previous doesn't end with sentence-ending punctuation.
+      // Passages without French stay apart, so the note about it sits next to the right one.
       if (
+        lacksFrench(prev) === lacksFrench(curr) &&
         prev.index + 1 === curr.index &&
         !prevText.match(/[.!?]["'\u201D\u2019)]*\s*$/)
       ) {
@@ -487,35 +433,38 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
     return groups;
   }, [passages]);
 
-  // Which merged group (if any) contains the passage we arrived to highlight.
-  const highlightGroupIndex = useMemo(() => {
-    if (highlightPassageIndex == null) return -1;
-    return mergedPassages.findIndex(g => g.some(p => p.index === highlightPassageIndex));
-  }, [mergedPassages, highlightPassageIndex]);
+  const highlightOnPage = highlightPassageIndex != null && passages.some(p => p.index === highlightPassageIndex);
 
   // Scroll to and briefly highlight the target passage (via state + CSS, I6).
   useEffect(() => {
-    if (highlightGroupIndex < 0) {
+    if (!highlightOnPage) {
       setHighlightActive(false);
       return;
     }
     const scrollTimer = setTimeout(() => {
-      highlightRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const target = highlightRef.current;
+      if (target) {
+        // Its first line a quarter of the way down: a passage can be taller than a phone.
+        window.scrollTo({
+          top: window.scrollY + target.getBoundingClientRect().top - window.innerHeight / 4,
+          behavior: 'smooth',
+        });
+      }
       setHighlightActive(true);
     }, 100);
-    const fadeTimer = setTimeout(() => setHighlightActive(false), 3100);
+    const fadeTimer = setTimeout(() => setHighlightActive(false), 8000);
     return () => {
       clearTimeout(scrollTimer);
       clearTimeout(fadeTimer);
     };
-  }, [highlightGroupIndex, highlightPassageIndex]);
+  }, [highlightOnPage, highlightPassageIndex]);
 
   const progressPercent = () => {
     if (totalPages <= 1) return 100;
     return Math.round(((page + 1) / totalPages) * 100);
   };
 
-  const handleBookmark = (text: string, passage: Passage) => {
+  const handleBookmark = (text: string, passage: ReadPassage) => {
     const target = { index: passage.index, text };
     setBookmarks(prev => {
       if (prev.some(b => bookmarkMatches(b, target))) {
@@ -535,7 +484,7 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
   const isBookmarked = (text: string, index?: number) =>
     bookmarks.some(b => bookmarkMatches(b, { index, text }));
 
-  const handleExplore = (text: string, passage: Passage) => {
+  const handleExplore = (text: string, passage: ReadPassage) => {
     const snippet = text.slice(0, 120);
     navigate('/chat', {
       state: {
@@ -554,13 +503,39 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
     onNavigate(nav.volume, nav.chapter);
   };
 
-  if (initialLoad) {
+  if (!shown) {
     return (
       <Container>
-        <LoadingState>{t('readPage.loadingChapter')}</LoadingState>
+        {failed ? (
+          <LoadingState role="alert">
+            <p>{t('readPage.loadFailed')}</p>
+            <PageNavButton onClick={() => setAttempt(n => n + 1)}>{t('chat.retry')}</PageNavButton>{' '}
+            <PageNavButton onClick={onNavigateToToc}>{t('readPage.contents')}</PageNavButton>
+          </LoadingState>
+        ) : (
+          <LoadingState role="status">{t('readPage.loadingChapter')}</LoadingState>
+        )}
       </Container>
     );
   }
+
+  /** A merged paragraph, passage by passage, so that one can be highlighted. */
+  const renderText = (group: ReadPassage[], textOf: (p: ReadPassage) => string, isTarget: boolean) =>
+    group.map(p => {
+      const target = p.index === highlightPassageIndex;
+      return (
+        <PassageSpan
+          key={p.index}
+          ref={target && isTarget ? highlightRef : undefined}
+          $highlighted={target && highlightActive}
+        >
+          {formatPassageText(textOf(p).trim())}{' '}
+        </PassageSpan>
+      );
+    });
+
+  const chapterName = shown.page.chapter_name;
+  const chapterNameEn = shown.page.chapter_name_en;
 
   return (
     <>
@@ -568,26 +543,24 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
         <ProgressTrack>
           <ProgressFill $percent={progressPercent()} />
         </ProgressTrack>
-        {totalPages > 1 && (
-          <ProgressLabel>{page + 1} / {totalPages}</ProgressLabel>
-        )}
+        <ReadingBar>
+          <BilingualToggle
+            $active={bilingualPreferred}
+            aria-pressed={bilingualPreferred}
+            onClick={() => setBilingual(!bilingualPreferred)}
+            title={bilingualPreferred ? t('readPage.bilingualHide') : t('readPage.bilingualShow')}
+          >
+            EN + FR
+          </BilingualToggle>
+          {totalPages > 1 && <span>{page + 1} / {totalPages}</span>}
+        </ReadingBar>
       </ProgressBarContainer>
 
       <Container ref={containerRef} $wide={bilingual}>
         <HeaderRow>
           <BackButton onClick={onNavigateToToc}>&larr;{!bilingual && ` ${t('readPage.contents')}`}</BackButton>
-          <VolumeName>{volumeName}</VolumeName>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <BilingualToggle
-              $active={bilingual}
-              aria-pressed={bilingual}
-              onClick={() => setBilingual(!bilingual)}
-              title={bilingual ? t('readPage.bilingualHide') : t('readPage.bilingualShow')}
-            >
-              {bilingual ? 'EN + FR' : (textLanguage === 'fr' ? 'FR' : 'EN')}
-            </BilingualToggle>
-            {totalPages > 1 && <PageInfo>{t('readPage.pageOf', { current: page + 1, total: totalPages })}</PageInfo>}
-          </div>
+          <VolumeName>{shown.page.volume_name}</VolumeName>
+          {totalPages > 1 && <PageInfo>{t('readPage.pageOf', { current: page + 1, total: totalPages })}</PageInfo>}
         </HeaderRow>
         {page === 0 && (
           bilingual ? (
@@ -612,8 +585,6 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
             <React.Fragment key={`group-${firstPassage.index}`}>
               <PassageBlock
                 data-passage-indices={group.map(p => p.index).join(',')}
-                ref={gi === highlightGroupIndex ? highlightRef : undefined}
-                $highlighted={gi === highlightGroupIndex && highlightActive}
               >
                 <ParagraphNumber aria-hidden="true">{gi + 1}</ParagraphNumber>
                 {bilingual ? (() => {
@@ -622,21 +593,21 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
                     <BilingualRow>
                       <BilingualColumn>
                         {frText
-                          ? <PassageText lang="fr">{formatPassageText(frText)}</PassageText>
+                          ? <PassageText lang="fr">{renderText(group, p => p.text_fr || '', true)}</PassageText>
                           : <UnavailableNote>{t('passage.frenchUnavailable')}</UnavailableNote>
                         }
                       </BilingualColumn>
                       <BilingualColumn $secondary>
-                        <SecondaryPassageText>{formatPassageText(mergedText)}</SecondaryPassageText>
+                        <SecondaryPassageText lang="en">{renderText(group, p => p.text, !frText)}</SecondaryPassageText>
                       </BilingualColumn>
                     </BilingualRow>
                   );
                 })() : (
                   <>
-                    <PassageText lang={textLanguage === 'fr' ? 'fr' : undefined}>{formatPassageText(mergedText)}</PassageText>
-                    {textLanguage === 'fr' && group.some(p => p.text_unavailable) && (
-                      <UnavailableNote>{t('passage.frenchUnavailable')}</UnavailableNote>
+                    {firstPassage.text_unavailable && (
+                      <UnavailableNote>{t('passage.frenchUnavailableShowingEnglish')}</UnavailableNote>
                     )}
+                    <PassageText lang={shownLanguage === 'fr' && !firstPassage.text_unavailable ? 'fr' : 'en'}>{renderText(group, p => p.text, true)}</PassageText>
                   </>
                 )}
                 <PassageActions className="passage-actions">
@@ -647,67 +618,41 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
                   >
                     {isBookmarked(mergedText, firstPassage.index) ? t('common.saved') : t('common.save')}
                   </ActionButton>
-                  <ActionButton onClick={() => handleExplore(mergedText, firstPassage)} title={t('common.explore')}>
-                    {t('common.explore')}
-                  </ActionButton>
+                  {!IS_DEMO && (
+                    <ActionButton onClick={() => handleExplore(mergedText, firstPassage)} title={t('common.explore')}>
+                      {t('common.explore')}
+                    </ActionButton>
+                  )}
                 </PassageActions>
               </PassageBlock>
-              {gi < mergedPassages.length - 1 && (gi + 1) % 5 === 0 && (
-                <Divider>...</Divider>
-              )}
             </React.Fragment>
           );
         })}
 
-        {!loading && passages.length === 0 && (
+        {passages.length === 0 && (
           <LoadingState>{t('readPage.noPassages')}</LoadingState>
         )}
       </Container>
 
-      {/* Bottom pagination for phones/tablets — the fixed SideArrows are hidden < 900px */}
-      <MobileNav aria-label={t('readPage.contents')}>
-        <MobileNavButton
+      <PageNav aria-label={t('readPage.contents')}>
+        <PageNavButton
           onClick={() => (isFirstPage ? handleChapterNav(prevChapter) : handlePageNav(page - 1))}
           disabled={isFirstPage && !prevChapter}
           aria-label={isFirstPage ? t('readPage.previousChapter') : t('readPage.previousPage')}
         >
           &#8249; {isFirstPage ? t('readPage.previousChapter') : t('readPage.previousPage')}
-        </MobileNavButton>
+        </PageNavButton>
         {totalPages > 1 && (
-          <MobileNavInfo>{t('readPage.pageOf', { current: page + 1, total: totalPages })}</MobileNavInfo>
+          <PageNavInfo>{t('readPage.pageOf', { current: page + 1, total: totalPages })}</PageNavInfo>
         )}
-        <MobileNavButton
+        <PageNavButton
           onClick={() => (isLastPage ? handleChapterNav(nextChapter) : handlePageNav(page + 1))}
           disabled={isLastPage && !nextChapter}
           aria-label={isLastPage ? t('readPage.nextChapter') : t('readPage.nextPage')}
         >
           {isLastPage ? t('readPage.nextChapter') : t('readPage.nextPage')} &#8250;
-        </MobileNavButton>
-      </MobileNav>
-
-      {isFirstPage ? (
-        prevChapter && (
-          <SideArrow $side="left" $visible={atBottom} onClick={() => handleChapterNav(prevChapter)} aria-label={t('readPage.previousChapter')}>
-            &#8249;
-          </SideArrow>
-        )
-      ) : (
-        <SideArrow $side="left" $visible={atBottom} onClick={() => handlePageNav(page - 1)} aria-label={t('readPage.previousPage')}>
-          &#8249;
-        </SideArrow>
-      )}
-
-      {isLastPage ? (
-        nextChapter && (
-          <SideArrow $side="right" $visible={atBottom} onClick={() => handleChapterNav(nextChapter)} aria-label={t('readPage.nextChapter')}>
-            &#8250;
-          </SideArrow>
-        )
-      ) : (
-        <SideArrow $side="right" $visible={atBottom} onClick={() => handlePageNav(page + 1)} aria-label={t('readPage.nextPage')}>
-          &#8250;
-        </SideArrow>
-      )}
+        </PageNavButton>
+      </PageNav>
     </>
   );
 };

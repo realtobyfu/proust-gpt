@@ -1,53 +1,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import styled from 'styled-components';
 import { useTranslation } from 'react-i18next';
 import TableOfContents from './components/TableOfContents';
 import ReadingView from './components/ReadingView';
 import BookmarkDropdown from './components/BookmarkDropdown';
 import LanguageSwitcher from './components/LanguageSwitcher';
+import PageHeader from './components/PageHeader';
 import { useLanguage } from './contexts/LanguageContext';
 import { useReadingProgress } from './hooks/useReadingProgress';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { Bookmark } from './types';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+import { readApi } from '@read-api';
+import { readUrl, Volume } from './api/types';
+import { IS_DEMO } from './demo/flag';
+import { displayName } from './utils/frenchNames';
 
 const PageContainer = styled.div`
+  font-family: 'Georgia', serif;
   background-color: #f7f4f0;
   min-height: 100vh;
   color: #333;
-`;
-
-const Header = styled.div`
-  background-color: #faf8f5;
-  border-bottom: 1px solid #e0d8cf;
-  padding: 1.25rem 2rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-`;
-
-const Breadcrumb = styled.div`
-  font-family: 'IBM Plex Sans', sans-serif;
-  font-size: 1rem;
-  color: #666;
-
-  a {
-    color: #8b4513;
-    text-decoration: none;
-    font-family: 'Belgrano', serif;
-    font-weight: 400;
-
-    &:hover {
-      text-decoration: underline;
-    }
-  }
-`;
-
-const BreadcrumbSep = styled.span`
-  margin: 0 0.4rem;
-  color: #ccc;
 `;
 
 const ChapterLink = styled.button`
@@ -61,19 +34,6 @@ const ChapterLink = styled.button`
   text-decoration: none;
 
   &:hover {
-    text-decoration: underline;
-  }
-`;
-
-const HeaderLinks = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  font-family: 'IBM Plex Sans', sans-serif;
-  font-size: 0.9rem;
-
-  a {
-    color: #8b4513;
     text-decoration: underline;
   }
 `;
@@ -95,7 +55,7 @@ const Title = styled.h1`
 const Subtitle = styled.p`
   font-family: 'Georgia', serif;
   font-size: 1rem;
-  color: #777;
+  color: #6e6459;
   margin: 0 0 1rem;
   line-height: 1.6;
 `;
@@ -148,14 +108,14 @@ const ContinueTitle = styled.div`
 const ContinueDetail = styled.div`
   font-family: 'Georgia', serif;
   font-size: 0.78rem;
-  color: #777;
+  color: #6e6459;
 `;
 
 const LoadingContainer = styled.div`
   text-align: center;
   padding: 4rem 2rem;
   font-family: 'IBM Plex Sans', sans-serif;
-  color: #999;
+  color: #6e6459;
 `;
 
 const BilingualTocNote = styled.div`
@@ -189,26 +149,14 @@ const BilingualGlyph = styled.span`
   }
 `;
 
-interface Volume {
-  volume: number;
-  volume_name: string;
-  chapter_count: number;
-  total_passages: number;
-  chapters: {
-    name: string;
-    display_name?: string;
-    passage_count: number;
-    first_index: number;
-    last_index: number;
-  }[];
-}
-
 const ReadPage: React.FC = () => {
   const { t } = useTranslation();
   const { language } = useLanguage();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [volumes, setVolumes] = useState<Volume[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const { lastPosition } = useReadingProgress();
   const [bookmarks] = useLocalStorage<Bookmark[]>('proust-bookmarks', []);
 
@@ -222,16 +170,16 @@ const ReadPage: React.FC = () => {
 
   // Fetch TOC (re-fetch when language changes to get translated names)
   useEffect(() => {
-    fetch(`${API_BASE_URL}/api/read/toc?lang=${language}`)
-      .then(res => res.json())
-      .then(data => {
-        setVolumes(data);
-        setLoading(false);
-      })
+    let stale = false;
+    setFailed(false);
+    readApi.getToc(language)
+      .then(data => { if (!stale) setVolumes(data); })
       .catch(err => {
         console.error('Failed to fetch TOC:', err);
-        setLoading(false);
-      });
+        if (!stale) setFailed(true);
+      })
+      .finally(() => { if (!stale) setLoading(false); });
+    return () => { stale = true; };
   }, [language]);
 
   const handleSelectChapter = useCallback((volume: number, chapter: string) => {
@@ -269,22 +217,11 @@ const ReadPage: React.FC = () => {
   const handleNavigateToBookmark = useCallback(async (bookmark: Bookmark) => {
     if (bookmark.index == null) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/api/read/locate?index=${bookmark.index}`);
-      const data = await res.json();
-      if (data.error) {
-        console.error('Failed to locate passage:', data.error);
-        return;
-      }
-      setSearchParams({
-        volume: data.volume.toString(),
-        chapter: data.chapter,
-        page: data.page.toString(),
-        passageIndex: data.passageIndex.toString(),
-      });
+      navigate(readUrl(await readApi.locate(bookmark.index)));
     } catch (err) {
       console.error('Failed to locate passage:', err);
     }
-  }, [setSearchParams]);
+  }, [navigate]);
 
   // Find volume name for breadcrumb
   const getVolumeName = () => {
@@ -293,49 +230,39 @@ const ReadPage: React.FC = () => {
     return vol?.volume_name || '';
   };
 
-  if (loading) {
+  const header = (
+    <PageHeader
+      trail={isChapterView
+        ? [
+            <ChapterLink onClick={handleBackToToc}>{t('common.read')}</ChapterLink>,
+            getVolumeName(),
+            displayName(currentChapter, language),
+          ]
+        : [t('common.read')]}
+    >
+      <BookmarkDropdown bookmarks={bookmarks} onNavigate={handleNavigateToBookmark} />
+      <LanguageSwitcher />
+      {IS_DEMO
+        ? <Link to="/search">{t('common.search')}</Link>
+        : <Link to="/chat">{t('common.chat')}</Link>}
+      <Link to="/about">{t('common.about')}</Link>
+    </PageHeader>
+  );
+
+  if (loading || failed) {
     return (
       <PageContainer>
-        <Header>
-          <Breadcrumb>
-            <Link to="/">Proust GPT</Link>
-            <BreadcrumbSep>&gt;</BreadcrumbSep>
-            {t('common.read')}
-          </Breadcrumb>
-        </Header>
-        <LoadingContainer>{t('readPage.loadingToc')}</LoadingContainer>
+        {header}
+        <LoadingContainer role="status">
+          {failed ? t('readPage.loadFailed') : t('readPage.loadingToc')}
+        </LoadingContainer>
       </PageContainer>
     );
   }
 
   return (
     <PageContainer>
-      <Header>
-        <Breadcrumb>
-          <Link to="/">Proust GPT</Link>
-          <BreadcrumbSep>&gt;</BreadcrumbSep>
-          {isChapterView ? (
-            <>
-              <ChapterLink onClick={handleBackToToc}>{t('common.read')}</ChapterLink>
-              <BreadcrumbSep>&gt;</BreadcrumbSep>
-              {getVolumeName()}
-              <BreadcrumbSep>&gt;</BreadcrumbSep>
-              {currentChapter}
-            </>
-          ) : (
-            t('common.read')
-          )}
-        </Breadcrumb>
-        <HeaderLinks>
-          <BookmarkDropdown
-            bookmarks={bookmarks}
-            onNavigate={handleNavigateToBookmark}
-          />
-          <LanguageSwitcher />
-          <Link to="/chat">{t('common.chat')}</Link>
-          <Link to="/about">{t('common.about')}</Link>
-        </HeaderLinks>
-      </Header>
+      {header}
 
       {isChapterView ? (
         <ReadingView
@@ -368,7 +295,7 @@ const ReadPage: React.FC = () => {
                   <ContinueDetail>
                     {volumes.find(v => v.volume === lastPosition.volume)?.volume_name || `Volume ${lastPosition.volume}`}
                     {' \u2014 '}
-                    {lastPosition.chapter}
+                    {displayName(lastPosition.chapter, language)}
                   </ContinueDetail>
                 </ContinueTextGroup>
               </ContinueBanner>
