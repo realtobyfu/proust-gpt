@@ -1,0 +1,51 @@
+{
+  "run_at": "2026-12-28T05:57:22",
+  "git_commit": "285581e",
+  "gold_set": "evals/gold.json",
+  "split": "test",
+  "depth": 10,
+  "config": {
+    "lexical": {
+      "corpus": "backend/parsed_clean_bilingual.json",
+      "k1": 1.2,
+      "b": 0.5,
+      "neighbour_weight": 0.15
+    }
+  },
+  "variants": [
+    {
+      "label": "lexical (bm25)",
+      "n": 34,
+      "recall": {
+        "1": 0.2941,
+        "5": 0.4118,
+        "10": 0.5294
+      },
+      "mrr": 0.3455,
+      "latency_p50_ms": 1.5,
+      "latency_p95_ms": 3.7,
+      "latency_mean_ms": 3.3,
+      "num_misses": 16
+    }
+  ],
+  "misses": {
+    "lexical (bm25)": [
+      "What was one way M. de Guermantes demonstrated his activity to the people who elected him?",
+      "What activity or relationship was the narrator uncertain whether Albertine shared with other men besides him?",
+      "What task had my mother initially assigned to Françoise when she started working for the family?",
+      "What activity is Mlle Vinteuil concerned will be observed by others?",
+      "What was the speaker's immediate response to Gilberte when she expressed a sentiment that made him feel special to her?",
+      "What was the narrator's response when someone expressed disappointment that they had not seen him perform a particular task at a meal?",
+      "What change occurred in her opinion of Ingres as she grew older?",
+      "How did the Duchess's feelings towards someone change after that person had passed away?",
+      "What activity does the doctor want the narrator's grandmother to do that she has trouble doing according to her own statement?",
+      "What change has occurred in the way the speaker's companion looks at them, and how has this affected their interactions?",
+      "What action did the mother consider taking if she had been able to catch up to her son before he left?",
+      "How does the goodnight kiss the narrator waits for as a child become a source of anguish rather than comfort?",
+      "What flowers along a hedge does the narrator become almost ecstatically fixated on during his walks?",
+      "How does Swann come to realize the woman he obsessively loves was never really his type?",
+      "What musical phrase becomes a private emblem of Swann's love affair?",
+      "What childhood magic-lantern figures are projected onto the narrator's bedroom walls at night?"
+    ]
+  }
+}

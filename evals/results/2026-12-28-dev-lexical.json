@@ -1,0 +1,66 @@
+{
+  "run_at": "2026-12-28T05:57:20",
+  "git_commit": "285581e",
+  "gold_set": "evals/gold.json",
+  "split": "dev",
+  "depth": 10,
+  "config": {
+    "lexical": {
+      "corpus": "backend/parsed_clean_bilingual.json",
+      "k1": 1.2,
+      "b": 0.5,
+      "neighbour_weight": 0.15
+    }
+  },
+  "variants": [
+    {
+      "label": "lexical (bm25)",
+      "n": 77,
+      "recall": {
+        "1": 0.4026,
+        "5": 0.5584,
+        "10": 0.5974
+      },
+      "mrr": 0.4681,
+      "latency_p50_ms": 2.1,
+      "latency_p95_ms": 4.1,
+      "latency_mean_ms": 2.9,
+      "num_misses": 31
+    }
+  ],
+  "misses": {
+    "lexical (bm25)": [
+      "What activity was the speaker considering spending time alone with someone doing before going to their aunt's?",
+      "What country had previously fascinated the narrator due to its connection to someone they knew, but now evokes a different emotional response?",
+      "What is the reason Mme Verdurin gives for not socializing with certain high-society women?",
+      "What values did the daughter's mother teach her to adopt in relation to people of lower social status?",
+      "What disturbing thought crossed the narrator's mind when his grandmother was late for dinner?",
+      "What unusual task did he perform with great solemnity, surrounded by a group of onlookers, on a particular occasion?",
+      "What unusual comparison is made between a struggling water plant and certain people known to the narrator's family?",
+      "What activity was the narrator engaged in, which although quiet, felt like a discussion with others and brought a particular kind of pleasure?",
+      "What social event is Mme de Guermantes planning to attend that evening where she will see a particular noblewoman?",
+      "What effect did learning about Albertine's hidden tastes have on the narrator's perception of her as a person?",
+      "What did the speaker ask Odette for her opinion on, sparking a conversation about fashion and leading to Odette's comments about her own life and marriage to Swann?",
+      "What activity does the narrator undertake in a particular location with the hope of catching a glimpse of a specific person?",
+      "What part of the face does a person use as a substitute for a missing body part when showing affection?",
+      "What activity was the narrator's grandmother frequently doing with Françoise that the narrator was not allowed to join?",
+      "What action does Gilberte take to make her gathering feel less formal after some of her guests decline her offer?",
+      "What phrase did the Duc de Guermantes start using frequently in discussions about a certain controversial event?",
+      "How did Albertine appear to be feeling despite thanking the narrator for a gift?",
+      "What was Andrée's concern about the possibility of the narrator joining her and Gisèle for dinner?",
+      "What social engagement is Albertine prioritizing over spending time with the narrator, despite the narrator's poor health?",
+      "What person's departure from the world is being discussed by the characters in this scene?",
+      "What did the narrator imagine his mistress's life might be like when she was with other people who seemed to know her very well?",
+      "What physical change had the man undergone that made him unrecognizable to the narrator, despite knowing his name?",
+      "What criteria did the Guermantes family use to determine whether to consider someone charming or intelligent?",
+      "How did the man respond when someone mentioned the attractiveness of a male to him?",
+      "What action would the narrator have liked to take regarding M. de Charlus's impending troubles?",
+      "What article of clothing did the narrator's father wear on his head due to his health issue?",
+      "What activity did the narrator eagerly perform at the start of each day to learn about upcoming theatrical performances?",
+      "What unusual article of clothing do young girls wear to play a particular outdoor sport, according to the narrator?",
+      "What privileges and small pleasures did Françoise have in her daily life while living with the family?",
+      "What condition allowed M. de Charlus to freely discuss certain topics with his audience?",
+      "What gift did Gilberte give to the narrator after purchasing it and what was the significance of the gift?"
+    ]
+  }
+}
