@@ -8,11 +8,15 @@ correctness fixes A1 (concurrency), A2 (adjacency grounding), A3 (citation
 integrity), A4 (graceful degrade) and A8 (tool-call leak suppression).
 """
 import json
+import re
 import threading
+import time
 from pathlib import Path
 
 import pytest
+from langchain_core.language_models.chat_models import BaseChatModel, generate_from_stream
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.outputs import ChatGenerationChunk
 from langgraph.errors import GraphRecursionError
 
 import agent as A
@@ -175,7 +179,6 @@ def test_citation_integrity_every_marker_has_a_source():
     events = _run(fa, acc)
     reply = "".join(e["token"] for e in events if e["type"] == "token")
     source_cites = {e["passages"][0]["citation_index"] for e in events if e["type"] == "sources"}
-    import re
     used = {int(n) for n in re.findall(r"\[(\d+)\]", reply)}
     assert used <= source_cites, f"orphan citations {used - source_cites}"
 
@@ -226,6 +229,177 @@ def test_tool_call_leak_is_suppressed(monkeypatch):
     events = _run(fa, acc)
     streamed = "".join(e["token"] for e in events if e["type"] == "token")
     assert '"name"' not in streamed  # raw tool-call JSON never reaches the user
+
+
+# ── The real LangGraph loop, with a scripted model ────────────────────────────
+# The fake agent above only yields what we imagined LangGraph yields. These run
+# the actual graph and tools over the bundled corpus.
+
+class _ScriptedModel(BaseChatModel):
+    """Each turn is (text, character to look up or None). The last one repeats."""
+
+    turns: list
+    calls: int = 0
+
+    @property
+    def _llm_type(self):
+        return "scripted"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        text, character = self.turns[min(self.calls, len(self.turns) - 1)]
+        self.calls += 1
+        parts = [AIMessageChunk(content=w) for w in re.findall(r"\S+\s*", text)]
+        if character:
+            parts.append(AIMessageChunk(content="", tool_call_chunks=[{
+                "name": "find_character_mentions", "args": json.dumps({"character": character}),
+                "id": f"call-{self.calls}", "index": 0, "type": "tool_call_chunk",
+            }]))
+        for message in parts:
+            chunk = ChatGenerationChunk(message=message)
+            if run_manager:
+                run_manager.on_llm_new_token(message.content, chunk=chunk)
+            yield chunk
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        return generate_from_stream(self._stream(messages, stop, run_manager))
+
+
+def _run_graph(monkeypatch, turns, *, lang="en", stream=A.stream_agent_response, fallback=()):
+    """Return (events, reply, prompts given to the tool-free fallback model)."""
+    prompts = []
+
+    class _Fallback:
+        def stream(self, prompt):
+            prompts.append(prompt)
+            if isinstance(fallback, Exception):
+                raise fallback
+            for t in fallback:
+                yield AIMessageChunk(content=t)
+
+    monkeypatch.setattr(A, "get_agent_llm", lambda: _ScriptedModel(turns=turns))
+    monkeypatch.setattr(A, "get_llm", lambda: _Fallback())
+    events = list(stream("q", lang=lang))
+    assert events[-1]["type"] == "done"
+    return events, "".join(e.get("token", "") for e in events), prompts
+
+
+def _assert_every_marker_opens(events):
+    """Each [n] must follow the source it points to."""
+    seen, text = set(), ""
+    for e in events:
+        if e["type"] == "sources":
+            seen |= {p["citation_index"] for p in e["passages"]}
+        elif e["type"] == "token":
+            text += e["token"]
+            assert {int(n) for n in re.findall(r"\[(\d+)\]", text)} <= seen
+
+
+def test_graph_never_shows_tool_output_as_the_answer(monkeypatch):
+    events, reply, _ = _run_graph(monkeypatch, [("", "Swann"), ("Swann waits [1].", None)])
+    assert reply == "Swann waits [1]."
+    _assert_every_marker_opens(events)
+
+
+def test_graph_drops_a_citation_with_no_passage(monkeypatch):
+    events, reply, _ = _run_graph(
+        monkeypatch, [("", "Swann"), ("Swann waits [1]. Odette is late [42].", None)])
+    assert reply == "Swann waits [1]. Odette is late."
+
+
+def test_graph_sends_sources_found_after_a_preamble(monkeypatch):
+    events, reply, _ = _run_graph(
+        monkeypatch, [("Let me look.", "Swann"), ("Swann waits [1].", None)])
+    assert reply == "Let me look.\n\nSwann waits [1]."
+    assert any(e["type"] == "sources" for e in events)
+    _assert_every_marker_opens(events)
+
+
+def test_graph_answers_from_evidence_when_steps_run_out(monkeypatch):
+    events, reply, prompts = _run_graph(
+        monkeypatch, [("Still looking.", "Swann")], fallback=["Swann waits [1][", "99]."])
+    assert len(prompts) == 1
+    assert reply.endswith("Swann waits [1].")
+    assert "need more steps" not in reply
+    _assert_every_marker_opens(events)
+
+
+def test_graph_says_so_when_no_answer_can_be_written(monkeypatch):
+    _, reply, _ = _run_graph(monkeypatch, [("", "Swann")], fallback=RuntimeError("down"))
+    assert reply == A._NO_ANSWER["en"]
+
+
+def test_failed_search_leaves_no_citation_behind(monkeypatch):
+    """The tool reports an error, and the model cites a passage regardless."""
+    def fail(*args, **kwargs):
+        raise RuntimeError("search is down")
+
+    monkeypatch.setattr(A, "_pinecone_query", fail)
+    acc = A._PassageAccumulator()
+    explore_tools, _ = A._build_tools("en", acc)
+    result = explore_tools[0].invoke({"query": "tea"})
+    assert "unavailable" in result and acc.passages == []
+    events = _run(_FakeAgent(acc, tokens=["The tea returns [", "1]."]), acc)
+    assert "".join(e.get("token", "") for e in events) == "The tea returns."
+
+
+def test_model_error_after_search_still_answers(monkeypatch):
+    class _Breaks(_FakeAgent):
+        def stream(self, *args, **kwargs):
+            yield from super().stream(*args, **kwargs)
+            raise RuntimeError("model error")
+
+    class _LLM:
+        def stream(self, prompt):
+            yield AIMessageChunk(content="From evidence [1].")
+
+    monkeypatch.setattr(A, "get_llm", lambda: _LLM())
+    acc = A._PassageAccumulator()
+    events = _run(_Breaks(acc, tool_batch=[{"index": 1, "text": "x"}]), acc)
+    assert "".join(e.get("token", "") for e in events) == "From evidence [1]."
+
+    acc = A._PassageAccumulator()
+    with pytest.raises(RuntimeError):  # nothing found: the server reports the error
+        _run(_Breaks(acc), acc)
+
+
+def test_split_tool_call_leak_is_suppressed(monkeypatch):
+    class _LLM:
+        def stream(self, prompt):
+            yield AIMessageChunk(content="A real answer.")
+
+    monkeypatch.setattr(A, "get_llm", lambda: _LLM())
+    acc = A._PassageAccumulator()
+    fa = _FakeAgent(acc, tool_batch=[{"index": 1, "text": "x"}],
+                    tokens=['{"', 'name', '": "search_passages"}'])
+    assert "".join(e.get("token", "") for e in _run(fa, acc)) == "A real answer."
+
+
+def test_french_reader_is_quoted_french():
+    acc = A._PassageAccumulator()
+    batch = acc.add([{"index": 1, "text": "For a long time", "text_fr": "Longtemps"}])
+    assert "Longtemps" in A._render_batch(batch, lang="fr")
+    assert "For a long time" in A._render_batch(batch, lang="en")
+
+
+def test_parallel_tools_never_share_a_citation_number():
+    class _SlowIndex(int):
+        def __hash__(self):  # widens the gap between numbering and storing
+            time.sleep(0.005)
+            return int.__hash__(self)
+
+    acc = A._PassageAccumulator()
+    threads = [
+        threading.Thread(target=acc.add, args=([{"index": _SlowIndex(n + i)} for i in range(5)],))
+        for n in (0, 100, 200)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert [p["citation_index"] for p in acc.passages] == list(range(1, 16))
 
 
 def test_two_interleaved_streams_do_not_leak_passages():

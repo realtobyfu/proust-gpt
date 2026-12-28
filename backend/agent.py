@@ -11,14 +11,16 @@ the thread-pool executor regardless of contextvar propagation.
 """
 import logging
 import re
+import threading
 import time
 from typing import Generator, Optional
 
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
 from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import create_react_agent
 
+from citations import CitationFilter
 from config import config
 from corpus import (
     get_table_of_contents,
@@ -53,31 +55,40 @@ class _PassageAccumulator:
     def __init__(self) -> None:
         self.passages: list[dict] = []
         self._pos_by_index: dict[int, int] = {}
+        # LangGraph runs the tool calls of one step in parallel threads.
+        self._lock = threading.Lock()
 
     def add(self, passages: list[dict]) -> list[dict]:
         """Register a batch of passages; return them (with stable citation
         numbers), reusing the existing entry for any already-seen index."""
         batch: list[dict] = []
-        for p in passages:
-            idx = p.get("index")
-            if idx is not None and idx in self._pos_by_index:
-                batch.append(self.passages[self._pos_by_index[idx]])
-                continue
-            entry = dict(p)
-            entry["citation_index"] = len(self.passages) + 1
-            if idx is not None:
-                self._pos_by_index[idx] = len(self.passages)
-            self.passages.append(entry)
-            batch.append(entry)
+        with self._lock:
+            for p in passages:
+                idx = p.get("index")
+                if idx is not None and idx in self._pos_by_index:
+                    batch.append(self.passages[self._pos_by_index[idx]])
+                    continue
+                entry = dict(p)
+                entry["citation_index"] = len(self.passages) + 1
+                if idx is not None:
+                    self._pos_by_index[idx] = len(self.passages)
+                self.passages.append(entry)
+                batch.append(entry)
         return batch
 
 
-def _render_batch(batch: list[dict], *, snippet: int = 400) -> str:
+def _reader_text(p: dict, lang: str) -> str:
+    """The passage in the reader's language, so that what the model quotes to a
+    French reader is Proust's French and not its own translation of the English."""
+    return (lang == "fr" and p.get("text_fr")) or p.get("text", "") or ""
+
+
+def _render_batch(batch: list[dict], *, lang: str = "en", snippet: int = 400) -> str:
     """Render passages for the model: citation number + global passage index
     (so get_adjacent_passages can be grounded — A2) + location + text."""
     lines = []
     for p in batch:
-        text = (p.get("text", "") or "")[:snippet]
+        text = _reader_text(p, lang)[:snippet]
         lines.append(
             f"[{p.get('citation_index', '?')}] (passage #{p.get('index', '?')}) "
             f"({p.get('book', '?')}, {p.get('chapter', '?')})\n{text}"
@@ -123,7 +134,7 @@ def _build_tools(lang: str, acc: _PassageAccumulator):
         if not batch:
             scope = f" in Volume {volume}" if volume else ""
             return f"No passages found{scope}."
-        return _render_batch(batch)
+        return _render_batch(batch, lang=lang)
 
     @tool
     def get_adjacent_passages(passage_index: int, before: int = 2, after: int = 2) -> str:
@@ -146,7 +157,7 @@ def _build_tools(lang: str, acc: _PassageAccumulator):
         if not found:
             return "Passage not found."
         batch = acc.add(found)
-        return _render_batch(batch, snippet=500)
+        return _render_batch(batch, lang=lang, snippet=500)
 
     @tool
     def get_chapter_overview(volume: int, chapter: str) -> str:
@@ -166,7 +177,7 @@ def _build_tools(lang: str, acc: _PassageAccumulator):
             f"Chapter: {result.get('chapter_name', chapter)} (Volume {volume}) — "
             f"{result.get('total_in_chapter', '?')} passages\n\n"
         )
-        return header + _render_batch(batch, snippet=300)
+        return header + _render_batch(batch, lang=lang, snippet=300)
 
     @tool
     def find_character_mentions(character: str, volume: Optional[int] = None) -> str:
@@ -184,7 +195,7 @@ def _build_tools(lang: str, acc: _PassageAccumulator):
             scope = f" in Volume {volume}" if volume else ""
             return f"No mentions of '{character}' found{scope}."
         batch = acc.add(results)
-        return _render_batch(batch, snippet=300)
+        return _render_batch(batch, lang=lang, snippet=300)
 
     @tool
     def get_toc() -> str:
@@ -444,6 +455,12 @@ def _looks_like_tool_leak(head: str) -> bool:
     return bool(_TOOL_LEAK_RE.match(head))
 
 
+def _may_become_tool_leak(head: str) -> bool:
+    """Tokens arrive in pieces, so wait a little when text opens like a tool call."""
+    text = head.lstrip()
+    return len(text) < 24 and (not text or text[0] in "{<")
+
+
 # ── Shared streaming generator (A4/A6/D1/D2) ──────────────────────────────────
 
 
@@ -459,6 +476,23 @@ def _build_messages(text: str, history: Optional[list[dict]]) -> list:
     return messages
 
 
+# What LangGraph's prebuilt agent says when its steps run out. It is not an
+# answer, and it is always in English.
+_OUT_OF_STEPS = "Sorry, need more steps to process this request."
+
+_NO_PASSAGES = {
+    "en": "I couldn't gather passages for that question — could you rephrase it?",
+    "fr": "Je n'ai pas pu rassembler de passages pour cette question — pourriez-vous la reformuler ?",
+}
+
+_NO_ANSWER = {
+    "en": "I found passages for this question but could not write an answer from them just now. "
+    "You can read them below, or ask again in a moment.",
+    "fr": "J'ai trouvé des passages pour cette question, mais je n'ai pas pu rédiger de réponse. "
+    "Vous pouvez les lire ci-dessous, ou reposer la question dans un instant.",
+}
+
+
 def _stream_agent(
     agent,
     messages: list,
@@ -471,29 +505,49 @@ def _stream_agent(
     """Run a LangGraph agent and yield SSE events with TRUE token streaming (D1).
 
     - `stream_mode=["updates", "messages"]`: `updates` drives tool-call status
-      events; `messages` forwards real LLM tokens from the final answer node.
-    - Sources are emitted (once) right before the first answer token.
-    - On recursion limit (A4) or wall-clock timeout (D2), degrade gracefully by
-      answering from the evidence already gathered.
+      events; `messages` carries LLM tokens, and also whole tool results, which
+      are for the model and never shown to the reader.
+    - Every passage is emitted before any text that could cite it, and a marker
+      with no passage behind it is dropped (see citations.py).
+    - If the run ends without an answer (step limit, timeout, model error), answer
+      from the evidence already gathered (A4/D2).
     """
     yield {"type": "status", "status": intro}
 
-    sources_flushed = False
+    sent = 0
 
     def flush_sources():
-        nonlocal sources_flushed
-        if sources_flushed:
+        nonlocal sent
+        while sent < len(acc.passages):
+            p = acc.passages[sent]
+            sent += 1
+            yield {"type": "sources", "passages": [_preview_passage(p) if preview else dict(p)]}
+
+    citations = CitationFilter(lambda n: 1 <= n <= sent)
+    wrote_any = False       # the reader has seen some text
+    break_before = False    # the next text starts a new paragraph
+
+    def write(text: str, *, last: bool = False):
+        nonlocal wrote_any, break_before
+        yield from flush_sources()
+        text = citations.feed(text) + (citations.finish() if last else "")
+        if not wrote_any:
+            text = text.lstrip()
+        if not text:
             return
-        sources_flushed = True
-        for p in acc.passages:
-            src = _preview_passage(p) if preview else dict(p)
-            yield {"type": "sources", "passages": [src]}
+        if break_before:
+            text = "\n\n" + text.lstrip()
+            break_before = False
+        wrote_any = True
+        yield {"type": "token", "token": text}
 
     start = time.monotonic()
-    answer_head = ""
-    streamed_any = False
+    # State of the current model turn. A turn that ends in a tool call was only a
+    # preamble ("Let me look..."), not an answer.
+    head = ""
+    writing = False
     suppressed = False
-    degrade = False
+    answered = False
 
     try:
         for mode, chunk in agent.stream(
@@ -501,54 +555,81 @@ def _stream_agent(
             config={"recursion_limit": config.AGENT_MAX_STEPS * 2 + 2},
             stream_mode=["updates", "messages"],
         ):
-            if time.monotonic() - start > config.AGENT_TIMEOUT:
+            # Never cut off an answer the reader is already reading; its length is
+            # bounded by LLM_MAX_TOKENS.
+            if not writing and time.monotonic() - start > config.AGENT_TIMEOUT:
                 logger.warning("Agent wall-clock timeout after %.1fs", config.AGENT_TIMEOUT)
-                degrade = True
+                answered = False
                 break
 
             if mode == "updates":
+                # A node finished, so the model turn (if any) is over.
+                if head and not writing and not suppressed:
+                    yield from write(head)
+                    answered = True
+                yield from write("", last=True)
+                break_before = wrote_any
+                head, writing, suppressed = "", False, False
                 for _node, node_output in (chunk or {}).items():
                     if not isinstance(node_output, dict):
                         continue
                     for msg in node_output.get("messages", []):
+                        if getattr(msg, "content", None) == _OUT_OF_STEPS:
+                            answered = False
                         for tc in getattr(msg, "tool_calls", None) or []:
+                            answered = False
                             yield {"type": "status", "status": describe_tool_call(tc)}
 
             elif mode == "messages":
                 msg_chunk, _meta = chunk
+                if not isinstance(msg_chunk, AIMessage):
+                    continue
                 # Structured tool-call chunks carry no answer text — skip them.
                 if getattr(msg_chunk, "tool_call_chunks", None):
+                    answered = False
                     continue
                 content = getattr(msg_chunk, "content", "") or ""
-                if not isinstance(content, str) or not content:
+                if not isinstance(content, str) or not content or content == _OUT_OF_STEPS:
                     continue
-
-                if not streamed_any and not suppressed:
-                    answer_head += content
-                    if _looks_like_tool_leak(answer_head):
+                if suppressed:
+                    continue
+                if not writing:
+                    head += content
+                    if _looks_like_tool_leak(head):
                         suppressed = True
                         logger.warning("Suppressed tool-call-shaped content leak")
                         continue
-                    # First real token — emit sources first, then the token.
-                    yield from flush_sources()
-                    streamed_any = True
-                    yield {"type": "token", "token": content}
-                elif suppressed:
-                    continue
-                else:
-                    yield {"type": "token", "token": content}
+                    if _may_become_tool_leak(head):
+                        continue
+                    content = head
+                    writing = True
+                answered = True
+                yield from write(content)
     except GraphRecursionError:
         logger.warning("Agent hit recursion limit — degrading to evidence-only answer")
-        degrade = True
+        answered = False
+    except Exception:  # noqa: BLE001
+        # With evidence in hand an answer is still possible. Without it, let the
+        # server report the failure instead of blaming the reader's question.
+        if not acc.passages:
+            raise
+        logger.exception("Agent failed after gathering passages — degrading")
+        answered = False
 
-    if degrade or not streamed_any:
-        yield from _degraded_answer(acc, messages, lang, flush_sources)
-    else:
-        yield from flush_sources()
+    if head and not writing and not suppressed:
+        yield from write(head)
+        answered = True
+    yield from write("", last=True)
+
+    if not answered:
+        break_before = wrote_any
+        for text in _degraded_answer(acc, messages, lang):
+            yield from write(text)
+        yield from write("", last=True)
     yield {"type": "done", "done": True}
 
 
-def _degraded_answer(acc, messages, lang, flush_sources) -> Generator[dict, None, None]:
+def _degraded_answer(acc, messages, lang) -> Generator[str, None, None]:
     """One final tool-free LLM call answering from gathered evidence (A4/D2)."""
     question = ""
     for m in reversed(messages):
@@ -556,31 +637,26 @@ def _degraded_answer(acc, messages, lang, flush_sources) -> Generator[dict, None
             question = m.content
             break
 
-    yield from flush_sources()
-
     if not acc.passages:
-        msg = (
-            "Je n'ai pas pu rassembler de passages pour cette question — pourriez-vous la reformuler ?"
-            if lang == "fr"
-            else "I couldn't gather passages for that question — could you rephrase it?"
-        )
-        yield {"type": "token", "token": msg}
+        yield _NO_PASSAGES["fr" if lang == "fr" else "en"]
         return
 
     context = "\n\n---\n\n".join(
-        f"[{p.get('citation_index', '?')}] {p.get('text', '')}" for p in acc.passages
+        f"[{p.get('citation_index', '?')}] {_reader_text(p, lang)}" for p in acc.passages
     )
     template = _DEGRADE_TEMPLATE_FR if lang == "fr" else _DEGRADE_TEMPLATE
     prompt = template.format(context=context, question=question)
+    wrote = False
     try:
         for chunk in get_llm().stream(prompt):
             if chunk.content:
-                yield {"type": "token", "token": chunk.content}
+                wrote = True
+                yield chunk.content
     except Exception as e:  # noqa: BLE001
         logger.warning("Degraded answer failed: %s", e)
-        yield {"type": "token", "token": " ".join(
-            f"[{p.get('citation_index')}]" for p in acc.passages
-        )}
+        wrote = False
+    if not wrote:
+        yield " " + _NO_ANSWER["fr" if lang == "fr" else "en"]
 
 
 # ── Public streaming entrypoints ──────────────────────────────────────────────
