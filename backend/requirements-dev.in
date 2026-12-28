@@ -1,0 +1,10 @@
+# Everything in requirements.txt, plus what the tests and offline scripts need.
+-r requirements.txt
+
+# Tests
+pytest
+httpx
+
+# Corpus scripts and evals
+numpy
+requests

@@ -1,0 +1,23 @@
+# Direct dependencies of the running server. Versions are resolved and pinned in
+# requirements.txt, which is what the Docker image installs. After editing:
+#   uv pip compile requirements.in --python-version 3.11 -o requirements.txt
+#   uv pip compile requirements-dev.in --python-version 3.11 -o requirements-dev.txt
+
+# Web
+fastapi
+uvicorn[standard]
+pydantic-settings
+slowapi
+
+# LLM, embeddings and reranking (API-based)
+langchain-core
+langchain-groq
+langchain-cohere
+langgraph
+langgraph-prebuilt
+langsmith
+
+# Vector database
+pinecone
+
+python-dotenv

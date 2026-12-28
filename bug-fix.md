@@ -1,5 +1,7 @@
 # Bug Fix: Passage Cards Loading Forever on Render
 
+> A record of a past fix. Both parts are in the code. Function names and line order may have changed since.
+
 ## Symptom
 
 On the Render deployment, the LLM response text streams correctly (including citation references like [1], [2], [3]), but the passage cards below the response are stuck in an infinite loading state. This only happens on Render - locally, everything works fine.

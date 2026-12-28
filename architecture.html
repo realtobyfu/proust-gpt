@@ -350,7 +350,7 @@
     <div class="concept-card">
       <span class="tag">Core Idea</span>
       <h4>Vector Database</h4>
-      <p>A database optimized for storing and searching vectors. Instead of SQL queries (<code>WHERE title = ...</code>), you give it a vector and ask "find the 20 closest ones." We use <strong>Pinecone</strong> — it holds all ~12,900 Proust passages as 1536-dimensional vectors and returns the most semantically similar ones in milliseconds.</p>
+      <p>A database optimized for storing and searching vectors. Instead of SQL queries (<code>WHERE title = ...</code>), you give it a vector and ask "find the 20 closest ones." We use <strong>Pinecone</strong> — it holds all of the corpus's Proust passages as 1536-dimensional vectors and returns the most semantically similar ones in milliseconds.</p>
     </div>
     <div class="concept-card">
       <span class="tag">Framework</span>
@@ -412,7 +412,7 @@
       <!-- Pinecone -->
       <rect x="680" y="55" width="110" height="110" rx="8" fill="#e8f8e8" stroke="#276727" stroke-width="1.5"/>
       <text x="735" y="85" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#276727" font-weight="500">Pinecone</text>
-      <text x="735" y="103" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#666">12,900 vectors</text>
+      <text x="735" y="103" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#666">EN + FR vectors</text>
       <text x="735" y="118" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#666">+ metadata:</text>
       <text x="735" y="133" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#666">text, text_fr,</text>
       <text x="735" y="148" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#666">volume, chapter</text>
@@ -508,7 +508,7 @@
 
       <!-- Step 5: LLM -->
       <rect x="290" y="295" width="220" height="40" rx="6" fill="#f3e8fe" stroke="#7c3aed" stroke-width="1.5"/>
-      <text x="400" y="320" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#7c3aed">Groq / Kimi K2 (131K ctx)</text>
+      <text x="400" y="320" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#7c3aed">Groq / Llama 3.3 70B</text>
 
       <!-- Side annotation: 20 → 5 funnel -->
       <rect x="30" y="155" width="120" height="30" rx="4" fill="white" stroke="#ddd" stroke-width="1"/>
@@ -631,10 +631,9 @@
     <span class="file-label">backend/agent.py</span>
     <code><span class="kw">from</span> langgraph.prebuilt <span class="kw">import</span> create_react_agent
 
-<span class="cm"># Define the 6 tools the agent can use</span>
+<span class="cm"># The 5 tools the agent can use</span>
 _TOOLS = [
-    search_passages,           <span class="cm"># Semantic search (API call)</span>
-    search_by_volume,          <span class="cm"># Volume-filtered search (API call)</span>
+    search_passages,           <span class="cm"># Semantic search, optional volume filter (API call)</span>
     get_adjacent_passages,     <span class="cm"># Read nearby passages (FREE)</span>
     get_chapter_overview,      <span class="cm"># Chapter start (FREE)</span>
     find_character_mentions,   <span class="cm"># Text search by name (FREE)</span>
@@ -642,13 +641,13 @@ _TOOLS = [
 ]
 
 <span class="kw">def</span> <span class="fn">create_proust_agent</span>(lang: <span class="typ">str</span> = <span class="str">"en"</span>):
-    llm = <span class="fn">get_llm</span>()  <span class="cm"># Groq / Kimi K2</span>
+    llm = <span class="fn">get_llm</span>()  <span class="cm"># Groq</span>
     agent = <span class="fn">create_react_agent</span>(llm, _TOOLS, prompt=AGENT_SYSTEM_PROMPT)
     <span class="kw">return</span> agent  <span class="cm"># Ready to .stream() or .invoke()</span></code>
   </div>
 
   <h3>Agent Tools</h3>
-  <p>Each tool is a Python function decorated with <code>@tool</code>. The LLM sees the docstrings and decides which to call. Four of the six tools are <strong>free</strong> — they search the in-memory corpus without making any API calls:</p>
+  <p>Each tool is a Python function decorated with <code>@tool</code>. The LLM sees the docstrings and decides which to call. Four of the five tools are <strong>free</strong> — they search the in-memory corpus without making any API calls:</p>
 
   <table>
     <thead>
@@ -660,12 +659,6 @@ _TOOLS = [
         <td><span class="badge api">API</span></td>
         <td>Semantic vector search across full corpus</td>
         <td>General questions about themes, scenes, quotes</td>
-      </tr>
-      <tr>
-        <td><code>search_by_volume</code></td>
-        <td><span class="badge api">API</span></td>
-        <td>Search filtered to one volume</td>
-        <td>Comparing across specific volumes</td>
       </tr>
       <tr>
         <td><code>get_adjacent_passages</code></td>
@@ -724,11 +717,10 @@ _TOOLS = [
       <!-- Explore mode -->
       <rect x="30" y="20" width="350" height="170" rx="10" fill="white" stroke="#8b4513" stroke-width="2"/>
       <text x="205" y="48" text-anchor="middle" font-family="Belgrano, serif" font-size="14" fill="#8b4513">Explore Mode</text>
-      <text x="205" y="68" text-anchor="middle" font-family="Georgia, serif" font-size="10" fill="#888">Literary analysis — all 6 tools</text>
+      <text x="205" y="68" text-anchor="middle" font-family="Georgia, serif" font-size="10" fill="#888">Literary analysis — all 5 tools</text>
       <line x1="60" y1="78" x2="350" y2="78" stroke="#e8e2d8" stroke-width="1"/>
 
       <text x="55" y="100" font-family="IBM Plex Mono, monospace" font-size="10" fill="#333">search_passages</text>
-      <text x="55" y="118" font-family="IBM Plex Mono, monospace" font-size="10" fill="#333">search_by_volume</text>
       <text x="55" y="136" font-family="IBM Plex Mono, monospace" font-size="10" fill="#276727">get_adjacent_passages</text>
       <text x="55" y="154" font-family="IBM Plex Mono, monospace" font-size="10" fill="#276727">get_chapter_overview</text>
       <text x="55" y="172" font-family="IBM Plex Mono, monospace" font-size="10" fill="#276727">find_character_mentions</text>
@@ -736,8 +728,6 @@ _TOOLS = [
 
       <rect x="230" y="92" width="32" height="16" rx="3" fill="#fde8e8"/>
       <text x="246" y="103" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" fill="#c53030">API</text>
-      <rect x="230" y="110" width="32" height="16" rx="3" fill="#fde8e8"/>
-      <text x="246" y="121" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" fill="#c53030">API</text>
       <rect x="250" y="128" width="38" height="16" rx="3" fill="#e6f7e6"/>
       <text x="269" y="139" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8" fill="#276727">FREE</text>
       <rect x="250" y="146" width="38" height="16" rx="3" fill="#e6f7e6"/>
@@ -1058,7 +1048,7 @@ _COMPLEX_PATTERNS = re.<span class="fn">compile</span>(
   </div>
 
   <div class="callout">
-    <strong>Result:</strong> ~12,900 bilingual passage pairs with 99.98% French coverage. The sentence-level approach fixed a ~18% misalignment rate that the previous paragraph-level method produced.
+    <strong>Result:</strong> This step was applied to passages that a simpler pass, anchored on shared names, had matched badly. It left some French beside the wrong English, most of it in volume 2. An offline repair later moved that text back. The README gives the before and after figures.
   </div>
 </section>
 

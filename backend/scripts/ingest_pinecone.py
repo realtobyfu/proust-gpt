@@ -12,7 +12,7 @@ Usage:
     python scripts/ingest_pinecone.py                          # ingest both namespaces
     python scripts/ingest_pinecone.py --lang en                # EN namespace only
     python scripts/ingest_pinecone.py --lang fr                # FR namespace only
-    python scripts/ingest_pinecone.py --index proust-index-v2  # custom index name
+    python scripts/ingest_pinecone.py --index proust-index-v3  # custom index name
 
 Prerequisites:
     1. Create a Pinecone account at https://www.pinecone.io/
@@ -43,7 +43,7 @@ load_dotenv()
 # Configuration
 PINECONE_API_KEY = os.getenv("PINECONE_API_KEY")
 COHERE_API_KEY = os.getenv("COHERE_API_KEY")
-PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "proust-index-v2")
+PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "proust-index-v3")
 COHERE_EMBED_MODEL = os.getenv("COHERE_EMBED_MODEL", "embed-v4.0")
 EMBEDDING_DIMENSION = 1536
 BATCH_SIZE = 96  # Cohere API batch limit

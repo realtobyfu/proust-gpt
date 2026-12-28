@@ -1,6 +1,7 @@
 # ProustGPT — Full Review Findings & Parallelized Fix Plan
 
 **Date:** 2026-07-18
+**Status:** Most of this has shipped since. Check the code before acting on a finding.
 **Purpose:** Hand-off document for an orchestrator managing parallel agents. Every finding from a three-track review (backend architecture, frontend/product/UX, agentic orchestration) plus live browser verification, organized into independent workstreams with file boundaries, dependencies, proposed fixes, and acceptance criteria.
 
 ---

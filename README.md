@@ -6,9 +6,16 @@ Initial Screen:
 
 A full-stack web application combining RAG (Retrieval-Augmented Generation) with agentic multi-step reasoning and introspective AI conversation for exploring Marcel Proust's *In Search of Lost Time* (*A la recherche du temps perdu*) — in both English and French.
 
-**Two modes:**
+**Three ways in:**
 1. **Explore Lost Time** — An agentic RAG system that retrieves passages, traces character arcs across volumes, and builds multi-step literary analysis — with bilingual support
 2. **Reflect on My Day** — Introspective conversation in Proust's style, with optional corpus access when your experience echoes Proust's themes
+3. **Read** — The full text of all seven volumes, in English, French, or side by side. This needs no API keys
+
+## Try it without keys
+
+<!-- Demo: https://realtobyfu.github.io/proust-gpt/demo/ -->
+
+Reading also works in a local run without any keys: the text ships with the repository. Asking questions needs keys for Pinecone, Cohere and Groq.
 
 ## Technology Stack
 
@@ -22,59 +29,59 @@ A full-stack web application combining RAG (Retrieval-Augmented Generation) with
 ### Backend
 - **FastAPI** with streaming SSE endpoints
 - **LangGraph** for agentic tool orchestration (ReAct agent)
-- **Groq API** with Kimi K2 (`moonshotai/kimi-k2-instruct`, 131K context)
+- **Groq API** with `llama-3.3-70b-versatile` (set by `LLM_MODEL_NAME`)
 - **Cohere** embed-v4.0 (1536-dim multilingual embeddings) + rerank-v3.5
 - **Pinecone** serverless vector database
-- **spaCy** for entity extraction
 - **Docker** support for containerized deployment
 
 ## Agentic RAG Architecture
 
 [Interactive architecture deep dive](https://realtobyfu.github.io/proust-gpt/architecture.html)
 
-Every query flows through a **complexity router** that decides whether to use fast single-step RAG or a multi-step LangGraph ReAct agent. Simple questions get fast answers; complex queries — comparisons across volumes, character arc tracing, follow-up questions — get multi-step reasoning with tool use.
+Every query flows through a **complexity router** that decides whether to use fast single-step RAG or a multi-step LangGraph ReAct agent. Simple questions get fast answers; complex queries — comparisons across volumes, character arc tracing — get multi-step reasoning with tool use.
 
 ```mermaid
 flowchart TB
     Q["User Query<br/>(EN or FR)"] --> R{"Complexity<br/>Router"}
 
     R -->|"Simple query"| RAG["Fast RAG Pipeline"]
-    R -->|"Complex query<br/>(comparisons, follow-ups,<br/>cross-volume analysis)"| Agent["LangGraph ReAct Agent"]
+    R -->|"Complex query<br/>(comparisons,<br/>cross-volume analysis)"| Agent["LangGraph ReAct Agent"]
 
     RAG --> Embed["Cohere embed-v4.0"]
     Embed --> Pinecone["Pinecone (k=20)"]
     Pinecone --> Rerank["Cohere rerank-v3.5 (top 5)"]
-    Rerank --> LLM["Groq / Kimi K2"]
+    Rerank --> LLM["Groq LLM"]
 
     Agent -->|"Think → Act → Observe"| Tools
 
     subgraph Tools ["Agent Tools"]
         direction LR
-        API["search_passages<br/>search_by_volume"]
+        API["search_passages<br/>(optional volume filter)"]
         Free["get_adjacent_passages<br/>get_chapter_overview<br/>find_character_mentions<br/>get_toc"]
     end
 
-    Tools -->|"Loop (up to 4 steps)"| Agent
+    Tools -->|"Loop (step limit)"| Agent
     Agent --> LLM
 
-    LLM --> SSE["SSE Stream<br/>status → tokens → sources → done"]
+    LLM --> SSE["SSE Stream<br/>status → sources → tokens → done"]
 ```
 
 ### Complexity Routing
 
-The router examines the query and conversation history to decide the path:
+The router looks at the wording of the query to decide the path:
 
 - **Fast RAG** — Single-step retrieval for straightforward questions (faster, cheaper)
-- **Agent** — Multi-step reasoning for queries involving comparisons (`compare`, `contrast`, `how does X change`), cross-volume analysis (`across volumes`, `evolution`), narrative sequencing (`what happens next/before`), or follow-up questions that reference prior conversation
+- **Agent** — Multi-step reasoning for queries involving comparisons (`compare`, `contrast`, `how does X change`), cross-volume analysis (`across volumes`, `evolution`), or several questions at once
+
+A follow-up question does not by itself call the agent: the fast path rewrites it into a standalone question using the conversation so far.
 
 ### Agent Tools
 
-The Explore agent has access to 6 tools — 4 of which are **free** (no API calls, pure in-memory operations):
+The Explore agent has access to 5 tools — 4 of which are **free** (no API calls, pure in-memory operations):
 
 | Tool | API Calls | Description |
 |------|-----------|-------------|
-| `search_passages` | Yes | Semantic search across the full corpus |
-| `search_by_volume` | Yes | Volume-filtered semantic search |
+| `search_passages` | Yes | Semantic search, across the corpus or within one volume |
 | `get_adjacent_passages` | Free | Read surrounding passages for context |
 | `get_chapter_overview` | Free | First passages of a chapter |
 | `find_character_mentions` | Free | In-memory text search for character names |
@@ -84,14 +91,13 @@ The Explore agent has access to 6 tools — 4 of which are **free** (no API call
 
 ```mermaid
 flowchart LR
-    subgraph Explore ["Explore Mode — 6 tools"]
+    subgraph Explore ["Explore Mode — 5 tools"]
         direction TB
         E1["search_passages"]
-        E2["search_by_volume"]
-        E3["get_adjacent_passages"]
-        E4["get_chapter_overview"]
-        E5["find_character_mentions"]
-        E6["get_toc"]
+        E2["get_adjacent_passages"]
+        E3["get_chapter_overview"]
+        E4["find_character_mentions"]
+        E5["get_toc"]
     end
 
     subgraph Reflect ["Reflect Mode — 3 tools"]
@@ -104,7 +110,7 @@ flowchart LR
     Explore ~~~ Reflect
 ```
 
-- **Explore agent** — All 6 tools, optimized for literary analysis. Will search, cross-reference, and build multi-passage arguments.
+- **Explore agent** — All 5 tools, optimized for literary analysis. Will search, cross-reference, and build multi-passage arguments.
 - **Reflect agent** — 3 tools, used sparingly. The default mode is pure conversation — the agent only reaches into the corpus when the user's experience genuinely echoes a Proustian theme.
 
 ### Streaming Status Events
@@ -119,9 +125,9 @@ For both fast RAG and agent tool calls, retrieval follows the same core pipeline
 2. **Embed** — Cohere embed-v4.0 (multilingual, 1536-dim)
 3. **Retrieve** — Pinecone vector search (k=20 candidates)
 4. **Rerank** — Cohere rerank-v3.5 (top 5)
-5. **Generate** — Groq API with Kimi K2 (131K context, streaming)
+5. **Generate** — Groq API, streaming
 
-French queries work naturally because Cohere embed-v4.0 is multilingual — a French question finds English-embedded passages that are semantically equivalent. The corresponding French text is stored in Pinecone metadata and returned when `lang=fr`.
+The index has two namespaces over the same passage ids: `en`, embedded from the English, and `fr`, embedded from the French. The interface language chooses which one is searched. Both store the English and the French text in metadata.
 
 ## Bilingual Alignment Pipeline
 
@@ -131,17 +137,28 @@ The app serves Proust's text in both English and French. Aligning two translatio
 
 A naive approach — aligning paragraphs by their position (paragraph 5 in EN = paragraph 5 in FR) — breaks down when paragraph counts differ. For example, Volume 3 Chapter 1 has 872 EN paragraphs but only 417 FR paragraphs. Proportional position mapping produces systematic drift: by the end of a long chapter, the French text can be pages off from the English. This means users reading the corpus would see French text that doesn't correspond to the English passage beside it.
 
-### The Solution: Sentence-Level Semantic Alignment
+### How the committed corpus was made
 
-We use **Cohere embed-v4.0** (a multilingual embedding model) to semantically match text across languages — but at **sentence** granularity rather than paragraph-level, which dramatically reduces alignment errors:
+`backend/parsed_clean_bilingual.json` was produced in three steps:
 
-1. **Split** each chapter into individual sentences using NLTK's `sent_tokenize` — this gives us fine-grained alignment units instead of paragraphs that may have been split or merged differently across translations
-2. **Embed** all EN and FR sentences with Cohere embed-v4.0 — the model maps semantically equivalent text in different languages to nearby points in embedding space
-3. **Compute** a cosine similarity matrix between all EN and FR sentences within each chapter
-4. **Align** using dynamic programming with a monotonicity constraint — EN sentence *i* must map to a FR sentence index >= EN sentence *i-1*'s mapping, preserving reading order while maximizing total semantic similarity
-5. **Chunk** the aligned sentence pairs into passages — paragraph-aware chunking (500-1500 chars) that never splits sentences, keeping EN and FR text together
+1. **Anchor** (`align_sentences.py`, offline) — Names spelled the same in both languages (Swann, Combray, Balbec) are matched in order. Between two matched names, paragraphs are paired by position. An error cannot spread past the next name.
+2. **Refine** (`refine_alignment.py`, Cohere embeddings) — Passages that came out too long, or with very uneven English and French, were split into sentences and matched again by meaning.
+3. **Repair** (`repair_french_alignment.py`, offline) — See below.
 
-This produces ~12,900 bilingual passage pairs with 99.98% French coverage.
+### What was wrong, and what the repair did
+
+An earlier version of this page claimed 99.98% French coverage. That was not true of the committed file. 406 of the 12,153 passages with English had no French beside them (283 in volume 2), and counting blanks understated the problem: many other passages sat beside French from a different page. In volume 2 the English chapter "Madame Swann at Home" had been matched with a French part that ends well before the chapter does, so the text after it drifted.
+
+The French itself was in the file, on the wrong rows. The repair learns a word table from the corpus, finds the best in-order match between the French and the English, and moves the boundaries. It does not change English text, passage ids, or the order of the French.
+
+| | Before | After |
+|---|---|---|
+| English passages with no French | 406 | 6 |
+| Rewritten rows: names in the English that also appear in the French beside it | 68.1% | 96.6% |
+
+The second figure comes from `--validate`, which hides 23 shared names from the aligner and then uses them as the check. Rows the repair left alone score 94.9% on the same check. It is not a hand-checked accuracy figure. Boundaries can still be a clause off, and very short passages are the least reliable. Where the two editions put sentences in a different order, the script leaves the old pairing, so a few stretches (for example passages 4430 to 4442) are still partly wrong.
+
+The corpus has 12,544 rows. 377 of them hold no text in either language, left over from the original chunking. They are kept because the gold set and the search index refer to passages by number.
 
 ### Pipeline Scripts
 
@@ -154,18 +171,26 @@ python scripts/download_english_corpus.py
 # 2. Download French corpus (Wikisource)
 python scripts/download_french_corpus.py
 
-# 3. Sentence-level alignment (requires COHERE_API_KEY in .env)
-python scripts/align_sentences.py --test   # Test on Vol 1 Overture first
-python scripts/align_sentences.py          # Full alignment (~10-15 min)
+# 3. Align. This OVERWRITES parsed_clean_bilingual.json with new passage ids,
+#    which invalidates evals/gold.json and the hosted index
+python scripts/align_sentences.py
 
-# 4. Verify alignment quality
+# 4. Refine uneven passages (requires COHERE_API_KEY; also renumbers passages)
+python scripts/refine_alignment.py --apply
+
+# 5. Move displaced French back (offline, a few minutes; ids are kept)
+python scripts/repair_french_alignment.py              # report only
+python scripts/repair_french_alignment.py --validate   # the check described above
+python scripts/repair_french_alignment.py --apply
+
+# 6. Verify alignment quality
 python scripts/verify_alignment.py
 
-# 5. Ingest into Pinecone
-python scripts/ingest_pinecone.py --index proust-index-v2
+# 7. Ingest into Pinecone
+python scripts/ingest_pinecone.py --index proust-index-v3
 ```
 
-A proportional position fallback (`align_paragraphs_proportional`) is built into `align_sentences.py` for chapters where the API is unavailable, but produces lower-quality alignment.
+To work on the French text only, start at step 5.
 
 ## Frontend Features
 
@@ -181,7 +206,7 @@ A proportional position fallback (`align_paragraphs_proportional`) is built into
 ### Prerequisites
 - **Node.js** (version 18+)
 - **Python 3.11+**
-- API keys for Pinecone, Groq, and Cohere
+- API keys for Pinecone, Groq, and Cohere, to ask questions. Reading works without them
 
 ### Frontend
 
@@ -196,8 +221,7 @@ npm run build        # Production build
 ```bash
 cd backend
 python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-python -m spacy download en_core_web_sm
+pip install -r requirements-dev.txt   # or requirements.txt to run the server only
 cp .env.example .env
 # Edit .env with your PINECONE_API_KEY, GROQ_API_KEY, COHERE_API_KEY
 python server.py     # Start server at localhost:5000
@@ -206,18 +230,25 @@ python server.py     # Start server at localhost:5000
 ### Docker
 
 ```bash
-docker-compose up --build    # Runs both frontend and backend
+cp backend/.env.example backend/.env   # docker-compose reads this file
+docker-compose up --build              # Frontend and backend together on localhost:8000
 ```
 
+### Dependencies
+
+`backend/requirements.txt` pins every package, direct and indirect, for Python 3.11, so two builds of the image install the same versions. Edit `requirements.in` or `requirements-dev.in` and recompile with the command at the top of `requirements.in`.
+
 ### Environment Variables
+
+The server starts without any of these. The first three are needed for search and answers.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `PINECONE_API_KEY` | Yes | — | Pinecone vector database |
 | `GROQ_API_KEY` | Yes | — | Groq LLM API |
 | `COHERE_API_KEY` | Yes | — | Cohere embeddings and reranking |
-| `PINECONE_INDEX_NAME` | No | `proust-index` | Pinecone index name |
-| `LLM_MODEL_NAME` | No | `moonshotai/kimi-k2-instruct` | LLM model |
+| `PINECONE_INDEX_NAME` | No | `proust-index-v3` | Pinecone index name |
+| `LLM_MODEL_NAME` | No | `llama-3.3-70b-versatile` | LLM model |
 | `AGENT_ENABLED` | No | `True` | Enable agentic orchestration for Explore mode |
 | `REFLECT_AGENT_ENABLED` | No | `True` | Enable corpus access for Reflect mode |
 | `AGENT_MAX_STEPS` | No | `4` | Max tool calls per agent query |
@@ -232,6 +263,13 @@ docker-compose up --build    # Runs both frontend and backend
 - `POST /api/explore_lost_time` — RAG retrieval, returns `{passages, reply}`
 - `POST /api/reflect` — Introspective response, returns `{reply}`
 
+**Reading (no keys needed):**
+- `GET /api/read/toc` — Volumes and chapters
+- `GET /api/read/chapter` — A page of passages (`volume`, `chapter`, `offset`, `limit`, `lang=en|fr|both`)
+- `GET /api/read/passage_text` — One passage by `index`
+- `GET /api/read/locate` — Where a passage sits in the reading view
+- `GET /api/read/paths` — Guided reading paths
+
 **Health:**
 - `GET /health` — Health check with Pinecone/LLM status
 
@@ -239,8 +277,8 @@ docker-compose up --build    # Runs both frontend and backend
 
 ```json
 {"type": "status", "status": "Searching for passages about jealousy..."}
-{"type": "token", "token": "..."}
 {"type": "sources", "passages": [...]}
+{"type": "token", "token": "..."}
 {"type": "done", "done": true}
 {"type": "error", "error": "..."}
 ```
@@ -282,21 +320,28 @@ backend/                      # FastAPI + Python
 ├── retrieval.py              # RAG pipeline (Groq, Cohere, Pinecone)
 ├── config.py                 # Configuration (Pydantic BaseSettings)
 ├── corpus.py                 # Local corpus loading (bilingual)
-├── evaluation.py             # RAG evaluation metrics
+├── reading_paths.json        # Guided reading paths
 ├── text_utils.py             # Text cleaning (OCR artifact fixes)
 ├── scripts/
 │   ├── download_english_corpus.py   # EN from Standard Ebooks + PG Australia
 │   ├── download_french_corpus.py    # FR from Wikisource
-│   ├── align_sentences.py          # Sentence-level semantic alignment (Cohere + DP)
+│   ├── align_sentences.py          # Alignment by shared names
+│   ├── refine_alignment.py         # Re-match uneven passages (Cohere)
+│   ├── repair_french_alignment.py  # Move displaced French back (offline)
 │   ├── verify_alignment.py         # Alignment quality checks
-│   ├── ingest_pinecone.py          # Pinecone ingestion
-│   └── evaluate.py                 # CLI runner for evaluation suite
+│   └── ingest_pinecone.py          # Pinecone ingestion
 ├── tests/
 │   ├── conftest.py
+│   ├── test_agent.py
 │   ├── test_alignment.py
+│   ├── test_retrieval_logic.py
 │   ├── test_server.py
 │   └── test_text_utils.py
-└── parsed_clean_bilingual.json     # Final bilingual passages (~12,900)
+├── requirements.in / .txt    # Server dependencies, and their pinned versions
+├── requirements-dev.in / .txt      # The same plus tests and corpus scripts
+└── parsed_clean_bilingual.json     # The bilingual corpus (12,544 rows)
+
+evals/                        # Retrieval evaluation: gold set, harness, dated results
 
 Dockerfile                    # Containerized deployment
 docker-compose.yml

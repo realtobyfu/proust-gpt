@@ -27,9 +27,7 @@ RUN apt-get update && \
 
 WORKDIR /app
 
-# Install Python dependencies. Note: spaCy's en_core_web_sm model is NOT
-# downloaded here — the serving path (server/retrieval/agent/corpus) never
-# imports spaCy; entity extraction lives in offline preprocessing scripts (K2).
+# Every version is pinned in requirements.txt (compiled from requirements.in).
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 

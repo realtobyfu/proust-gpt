@@ -1,7 +1,9 @@
 # ProustGPT Upgrade Spec
 
+> The original plan, kept for history. It does not describe the current code. See README.md.
+
 ## Goal
-Transform ProustGPT from a basic RAG demo into a **production-grade, deployable AI application** that demonstrates skills employers want in 2025.
+Turn ProustGPT from a basic RAG demo into a deployable application.
 
 ---
 
