@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
 """
-Tests for the anchor-based bilingual alignment pipeline.
+Tests for the bilingual alignment pipeline and the committed corpus.
 
 Unit tests (no API calls, no data files needed):
     pytest tests/test_alignment.py -k "not integration and not smoke"
 
-Integration tests (requires --test output):
-    python scripts/align_sentences.py --test
-    pytest tests/test_alignment.py -k integration
-
-Smoke tests (requires full output in parsed_clean_bilingual.json):
-    python scripts/align_sentences.py
-    pytest tests/test_alignment.py -k smoke
+Integration, smoke and contract tests read the committed
+parsed_clean_bilingual.json. Do not rerun align_sentences.py to satisfy them: it
+rewrites that file with new passage ids, which breaks the gold set and the
+hosted index. To repair French, use scripts/repair_french_alignment.py.
 
 Usage:
     cd backend
     pytest tests/test_alignment.py -v
 """
 
+import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -383,10 +382,15 @@ class TestMergeShortChunks:
         assert _merge_short_chunks([]) == []
 
 
-# ── Integration Tests (require --test output) ───────────────────────────────
+# ── Integration Tests (committed corpus, first chapter label) ────────────────
 
 class TestIntegration:
-    """Tests that require running align_sentences.py --test first."""
+    """The opening of the committed corpus.
+
+    The label "Overture" covers all of Proust's "Combray": the download script
+    puts Standard Ebooks' separate "Overture" and "Combray" chapters under one
+    name, matching the single French "Partie 1".
+    """
 
     @pytest.fixture
     def passages(self):
@@ -400,10 +404,10 @@ class TestIntegration:
 
     @pytest.mark.integration
     def test_vol1_overture_no_empty_fr(self, passages):
-        """All Overture passages should have French text."""
+        """Every English passage under this label should have French beside it."""
         if not passages:
             pytest.skip("No Vol 1 Overture passages found")
-        empty = [p for p in passages if not p.get("text_fr")]
+        empty = [p for p in passages if p["text"].strip() and not p.get("text_fr")]
         assert len(empty) == 0, f"{len(empty)} passages have empty text_fr"
 
     @pytest.mark.integration
@@ -437,13 +441,15 @@ class TestIntegration:
                f"Unexpected FR opening: {first['text_fr'][:100]}"
 
     @pytest.mark.integration
-    def test_vol1_overture_chunk_count(self, passages):
-        """Overture should produce a reasonable number of chunks."""
-        if not passages:
-            pytest.skip("No Vol 1 Overture passages found")
-        # Overture is ~50-80 pages, should produce 80-300 chunks
-        assert 50 < len(passages) < 500, \
-               f"Unexpected chunk count: {len(passages)}"
+    def test_vol1_overture_label_covers_combray(self, passages):
+        """The label holds the Overture (200 passages) and Combray (563).
+
+        This used to expect under 500 passages, on the assumption that the label
+        held only the Overture. It never did, so the bound was wrong, not the data.
+        """
+        combray = next(p for p in passages if p["text"].startswith("Combray at a distance"))
+        assert combray["index"] == 201
+        assert len(passages) == 763
 
 
 # ── Smoke Tests (require full output) ────────────────────────────────────────
@@ -457,13 +463,6 @@ class TestSmoke:
             pytest.skip("parsed_clean_bilingual.json not found")
         with open(DATA_PATH, encoding="utf-8") as f:
             return json.load(f)
-
-    @pytest.mark.smoke
-    def test_no_empty_french(self, all_passages):
-        """Very few passages should have empty French text."""
-        empty = [p for p in all_passages if not p.get("text_fr")]
-        pct = len(empty) / len(all_passages) * 100
-        assert pct < 1.0, f"{len(empty)} passages ({pct:.1f}%) have empty text_fr"
 
     @pytest.mark.smoke
     def test_length_ratios(self, all_passages):
@@ -528,3 +527,93 @@ class TestSmoke:
         # (fewer but larger than sentence-level splitting)
         assert 3000 < len(all_passages) < 25000, \
                f"Unexpected passage count: {len(all_passages)}"
+
+
+# ── Contract of the committed corpus ─────────────────────────────────────────
+
+# Names spelled the same in both languages.
+SHARED_NAMES = [
+    "Swann", "Guermantes", "Charlus", "Albertine", "Odette", "Gilberte", "Cottard",
+    "Verdurin", "Norpois", "Elstir", "Bergotte", "Bloch", "Jupien", "Morel",
+    "Villeparisis", "Brichot", "Combray", "Balbec", "Françoise", "Andrée", "Rachel",
+    "Legrandin", "Vinteuil",
+]
+
+
+class TestCorpusContract:
+    """What readers, the gold set and the hosted index rely on.
+
+    These are ratchets: they hold the corpus at the state it has reached. When a
+    repair improves on a number, tighten it. Never loosen one to make a change pass.
+    """
+
+    # English passages with no French beside them, after the offline repair.
+    # There were 406. These are short clauses whose French sits in the row next to
+    # them.
+    WITHOUT_FRENCH = {2631, 2632, 2709, 2991, 3839, 7377}
+
+    # Rows with French and no English: short pieces, down from 391.
+    FRENCH_ONLY = 14
+
+    # sha256 over index, volume, chapter, book and English text of every row.
+    ENGLISH_SHA256 = "6bd53b57323e2c4a7d79816655d121a07ac5f78033d7288f072310c9938fba2d"
+
+    @pytest.fixture(scope="class")
+    def corpus(self):
+        with open(DATA_PATH, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_ids_and_english_are_frozen(self, corpus):
+        """evals/gold.json and the hosted index refer to passages by index.
+
+        If this fails, passages were renumbered or their English changed. That is
+        only safe together with a rebuilt gold set and a new index.
+        """
+        digest = hashlib.sha256()
+        for p in corpus:
+            digest.update(json.dumps(
+                [p["index"], p["volume"], p["chapter"], p["book"], p["text"]],
+                ensure_ascii=False).encode())
+        assert digest.hexdigest() == self.ENGLISH_SHA256
+
+    def test_no_new_passages_without_french(self, corpus):
+        missing = {p["index"] for p in corpus
+                   if p["text"].strip() and not p["text_fr"].strip()}
+        assert missing <= self.WITHOUT_FRENCH, (
+            f"newly without French: {sorted(missing - self.WITHOUT_FRENCH)}")
+
+    def test_french_is_not_stranded_beside_empty_english(self, corpus):
+        stranded = [p["index"] for p in corpus
+                    if p["text_fr"].strip() and not p["text"].strip()]
+        assert len(stranded) <= self.FRENCH_ONLY, stranded
+
+    @pytest.mark.parametrize("volume", range(1, 8))
+    def test_french_matches_the_english_beside_it(self, corpus, volume):
+        """A row with French is not enough: it must be the right French.
+
+        Before the repair volume 2 scored 71% here, because whole stretches sat
+        beside unrelated English. Every volume now scores about 95% to 97%. Counting empty rows could not see that.
+        """
+        found = total = 0
+        for p in corpus:
+            if p["volume"] != volume:
+                continue
+            for name in SHARED_NAMES:
+                if re.search(rf"\b{name}\b", p["text"]):
+                    total += 1
+                    found += bool(re.search(rf"\b{name}\b", p["text_fr"]))
+        assert found / total >= 0.94, f"volume {volume}: {found}/{total}"
+
+    @pytest.mark.parametrize("volume", range(1, 8))
+    def test_french_text_is_complete(self, corpus, volume):
+        """Read in order, the French column is the French source.
+
+        A few stretches differ by up to 1,142 characters of about a million;
+        that came from the original chunking and is held here, not explained away.
+        """
+        with open(BACKEND_DIR / "data" / "french_raw" / f"volume_{volume}.json",
+                  encoding="utf-8") as f:
+            source = "".join(c["text"] for c in json.load(f)["chapters"])
+        ours = "".join(p["text_fr"] for p in corpus if p["volume"] == volume)
+        difference = abs(len("".join(source.split())) - len("".join(ours.split())))
+        assert difference <= 1142
