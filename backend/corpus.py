@@ -233,6 +233,11 @@ def get_chapter_passages(
     }
 
 
+def get_all_passages() -> list[dict]:
+    """Return every passage in reading order. Shared, not copied: read-only."""
+    return _passages
+
+
 def get_total_passages() -> int:
     """Return total number of passages in the corpus."""
     return len(_passages)
