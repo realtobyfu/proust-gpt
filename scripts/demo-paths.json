@@ -1,0 +1,168 @@
+[
+  {
+    "id": "first_steps",
+    "title": { "en": "First steps", "fr": "Premiers pas" },
+    "description": {
+      "en": "Six passages from the opening chapter, in the order of the book. Start here if you have never read Proust.",
+      "fr": "Six passages du premier chapitre, dans l’ordre du livre. Commencez ici si vous n’avez jamais lu Proust."
+    },
+    "steps": [
+      {
+        "anchor": "For a long time I used to go to bed early.",
+        "title": { "en": "The first sentence", "fr": "La première phrase" },
+        "description": {
+          "en": "A man half asleep, unsure which room he is in, or which year.",
+          "fr": "Un homme à demi endormi, qui ne sait plus dans quelle chambre il est, ni en quelle année."
+        }
+      },
+      {
+        "anchor": "My sole consolation when I went upstairs for the night was that Mamma would come in and kiss me",
+        "title": { "en": "The goodnight kiss", "fr": "Le baiser du soir" },
+        "description": {
+          "en": "A child waits in bed for his mother, already sad that she will leave again.",
+          "fr": "Un enfant attend sa mère dans son lit, déjà triste qu’elle doive repartir."
+        }
+      },
+      {
+        "anchor": "one day in winter, as I came home, my mother, seeing that I was cold, offered me some tea",
+        "title": { "en": "The madeleine", "fr": "La madeleine" },
+        "description": {
+          "en": "A spoonful of tea and cake gives a whole childhood back.",
+          "fr": "Une cuillerée de thé et de gâteau rend toute une enfance."
+        }
+      },
+      {
+        "anchor": "how clearly I can see it still, our church at Combray!",
+        "title": { "en": "The church at Combray", "fr": "L’église de Combray" },
+        "description": {
+          "en": "An old building in which time can be seen, worn into the stone.",
+          "fr": "Un vieil édifice où le temps se voit, usé dans la pierre."
+        }
+      },
+      {
+        "anchor": "I found the whole path throbbing with the fragrance of hawthorn-blossom.",
+        "title": { "en": "The hawthorns", "fr": "Les aubépines" },
+        "description": {
+          "en": "A flowering hedge, seen as a row of chapels.",
+          "fr": "Une haie en fleurs, vue comme une suite de chapelles."
+        }
+      },
+      {
+        "anchor": "when I caught sight of the twin steeples of Martinville, on which the setting sun was playing",
+        "title": { "en": "The steeples of Martinville", "fr": "Les clochers de Martinville" },
+        "description": {
+          "en": "Seen from a moving carriage, the steeples move him so much that he writes his first page.",
+          "fr": "Vus d’une voiture en marche, les clochers l’émeuvent au point qu’il écrit sa première page."
+        }
+      }
+    ]
+  },
+  {
+    "id": "one_per_volume",
+    "title": { "en": "One scene from each volume", "fr": "Une scène par volume" },
+    "description": {
+      "en": "Seven passages across all seven volumes. They give away some of the story.",
+      "fr": "Sept passages à travers les sept volumes. Ils dévoilent une partie de l’histoire."
+    },
+    "steps": [
+      {
+        "anchor": "there were, in the environs of Combray, two “ways” which we used to take for our walks",
+        "title": { "en": "The two ways", "fr": "Les deux côtés" },
+        "description": {
+          "en": "Two family walks in opposite directions, and two worlds that seem never to meet.",
+          "fr": "Deux promenades en famille, dans des directions opposées, et deux mondes qui semblent ne jamais se rejoindre."
+        }
+      },
+      {
+        "anchor": "One of these strangers was pushing as she came, with one hand, her bicycle",
+        "title": { "en": "The girls at Balbec", "fr": "Les jeunes filles à Balbec" },
+        "description": {
+          "en": "A group of girls appears on the sea front.",
+          "fr": "Un groupe de jeunes filles apparaît sur la digue."
+        }
+      },
+      {
+        "anchor": "You’ve kept on your black shoes! With a red dress!",
+        "title": { "en": "The red shoes", "fr": "Les souliers rouges" },
+        "description": {
+          "en": "Swann is gravely ill. The Duke is worried about his wife’s shoes.",
+          "fr": "Swann est gravement malade. Le duc s’inquiète des souliers de sa femme."
+        }
+      },
+      {
+        "anchor": "But no sooner had I touched the topmost button than my bosom swelled",
+        "title": { "en": "The boot buttons", "fr": "Les boutons de la bottine" },
+        "description": {
+          "en": "Bending to take off his boots, the narrator understands at last that his grandmother is dead.",
+          "fr": "En se penchant pour ôter ses bottines, le narrateur comprend enfin que sa grand-mère est morte."
+        }
+      },
+      {
+        "anchor": "Bergotte ate a few potatoes, left the house, and went to the exhibition.",
+        "title": { "en": "The little patch of yellow wall", "fr": "Le petit pan de mur jaune" },
+        "description": {
+          "en": "An old novelist goes to look at a painting by Vermeer.",
+          "fr": "Un vieux romancier va voir un tableau de Vermeer."
+        }
+      },
+      {
+        "anchor": "“Mademoiselle Albertine has gone!” How much farther does anguish penetrate in psychology than psychology itself!",
+        "title": { "en": "Albertine has gone", "fr": "Albertine est partie" },
+        "description": {
+          "en": "He had thought he wanted her to leave.",
+          "fr": "Il croyait désirer son départ."
+        }
+      },
+      {
+        "anchor": "in stepping backwards I stumbled against some unevenly placed paving stones",
+        "title": { "en": "The uneven paving stones", "fr": "Les pavés inégaux" },
+        "description": {
+          "en": "He trips in a courtyard, and the joy of the madeleine returns.",
+          "fr": "Il trébuche dans une cour, et la joie de la madeleine revient."
+        }
+      }
+    ]
+  },
+  {
+    "id": "swann_in_love",
+    "title": { "en": "Swann in love", "fr": "Un amour de Swann" },
+    "description": {
+      "en": "Four passages from the story of Charles Swann and Odette, which can be read as a short novel of its own.",
+      "fr": "Quatre passages de l’histoire de Charles Swann et d’Odette, qui peut se lire comme un court roman."
+    },
+    "steps": [
+      {
+        "anchor": "Swann saw it approaching, stealing forth from underneath that resonance",
+        "title": { "en": "The little phrase", "fr": "La petite phrase" },
+        "description": {
+          "en": "At the Verdurins’, Swann hears again a piece of music he had lost.",
+          "fr": "Chez les Verdurin, Swann réentend une musique qu’il avait perdue."
+        }
+      },
+      {
+        "anchor": "She found something “quaint” in the shape of each of her Chinese ornaments, and also in her orchids, the cattleyas especially",
+        "title": { "en": "Odette at home", "fr": "Chez Odette" },
+        "description": {
+          "en": "Orchids, ornaments and tea in her drawing-room.",
+          "fr": "Des orchidées, des bibelots et du thé dans son salon."
+        }
+      },
+      {
+        "anchor": "the metaphor “Do a cattleya,”",
+        "title": { "en": "“Do a cattleya”", "fr": "« Faire catleya »" },
+        "description": {
+          "en": "The two of them come to share a private word for love.",
+          "fr": "Ils finissent par partager un mot à eux pour dire l’amour."
+        }
+      },
+      {
+        "anchor": "To think that I have wasted years of my life, that I have longed for death",
+        "title": { "en": "“Who was not in my style”", "fr": "« Qui n’était pas mon genre »" },
+        "description": {
+          "en": "The last sentence of the story, once he is no longer unhappy.",
+          "fr": "La dernière phrase de l’histoire, quand il n’est plus malheureux."
+        }
+      }
+    ]
+  }
+]
