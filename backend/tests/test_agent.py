@@ -7,7 +7,9 @@ LangGraph's ``stream_mode=["updates", "messages"]`` output. This covers the
 correctness fixes A1 (concurrency), A2 (adjacency grounding), A3 (citation
 integrity), A4 (graceful degrade) and A8 (tool-call leak suppression).
 """
+import json
 import threading
+from pathlib import Path
 
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
@@ -52,9 +54,28 @@ def test_router_accuracy_meets_threshold():
     assert accuracy >= 0.9, f"Router accuracy {accuracy:.0%} below threshold"
 
 
+def _labelled_queries(split: str) -> list[dict]:
+    path = Path(__file__).resolve().parents[2] / "evals" / "router" / "queries.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    return [r for r in rows if r["split"] == split]
+
+
+@pytest.mark.parametrize("split", ["dev", "test"])
+@pytest.mark.parametrize("lang", ["en", "fr"])
+def test_router_agrees_with_labelled_queries(split, lang):
+    """Regression guard; see evals/router/README.md for what it does not show."""
+    rows = [r for r in _labelled_queries(split) if r["lang"] == lang]
+    wrong = [r["query"] for r in rows if A.needs_agent(r["query"]) != (r["label"] == "agent")]
+    assert len(wrong) / len(rows) <= 0.1, wrong
+
+
+def test_router_reads_a_simile_as_one_scene():
+    assert A.needs_agent("What does the narrator compare the steeples to?") is False
+
+
 def test_route_query_returns_rule():
     chose, rule = A.route_query("compare Swann and Charlus")
-    assert chose is True and rule == "complex_pattern"
+    assert chose is True and rule == "comparison"
     chose, rule = A.route_query("what is a madeleine?")
     assert chose is False and rule == "fast_default"
 

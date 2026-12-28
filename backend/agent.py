@@ -303,42 +303,98 @@ Question du lecteur : {question}"""
 
 # ── Complexity router (C2/C3) ─────────────────────────────────────────────────
 
-_COMPLEX_PATTERNS = re.compile(
-    r"\b("
-    # English
-    r"compare|comparison|vs\.?|versus|differ|difference|contrast"
-    r"|evolve|evolution|develop|change over time|across volumes|throughout"
-    r"|what happens (after|next|before|then)|what comes (next|after|before)"
-    r"|how does .+ change"
-    r"|trace|track|arc|journey"
-    r"|relationship between"
-    r"|which volume"
-    # French
-    r"|compare[rz]|comparaison|différence|différent|contraste|opposer|opposition"
-    r"|évolue|évolution|au fil (des|du)|à travers les volumes"
-    r"|que se passe-t-il (après|ensuite|avant)|et (ensuite|après)"
-    r"|relation entre|quel volume|comment .+ (change|évolue)"
-    r")\b",
-    re.IGNORECASE,
+# The question behind every rule: would one search probably miss part of the
+# evidence? The labelling rule and the scores are in evals/router/README.md.
+
+_CHARACTER = (
+    r"\b(?:narrat(?:or|eur)|marcel|swann|odette|gilberte|albertine|andrée|charlus"
+    r"|saint-loup|robert|rachel|morel|jupien|françoise|bergotte|elstir|vinteuil"
+    r"|berma|bloch|norpois|cottard|legrandin|verdurins?|guermantes|oriane|villeparisis"
+    r"|(?:grand-?)?(?:mother|father|mère|père)|aunt léonie|tante léonie)\b"
 )
+
+
+def _rule(*patterns: str) -> re.Pattern:
+    return re.compile("|".join(patterns), re.IGNORECASE)
+
+
+# Checked in order; the first match names the decision in the request log.
+_AGENT_RULES: list[tuple[str, re.Pattern]] = [
+    # Two things weighed against each other. "Different" alone does not count.
+    ("comparison", _rule(
+        # "Compare X and Y", not "what does Proust compare X to?", which is a simile.
+        r"(^|\byou |\bplease |\bto )compare\b", r"\bhow (do|does) .+ compare\b",
+        r"\bcomparisons? (of|between)\b", r"\bcompared (to|with)\b", r"\bcontrast", r"\b(vs|versus)\b",
+        r"\bdifferences? between\b", r"\bdiffers?\b", r"\bdifferent from (each|one)\b",
+        r"\bsimilar(ity|ities)\b", r"\balike\b", r"\bin common\b", r"\bthe same way\b",
+        r"(^|-tu |\bvous |\bde )compar(e|ez|er|ons)\b", r"\bcomparaisons? (entre|de|des|du)\b",
+        r"\bdifférences? entre\b", r"\bdiff[èé]r(e|ent-ils|ent-elles)\b",
+        r"\bdistingu\w+", r"\bressembl\w+", r"\bpoints? communs?\b", r"\boppos(e|ent|er|ition)\b",
+        r"\bcontrastes?\b", r"\bde la même (façon|manière)\b",
+    )),
+    # "Is Charlus more tragic than Swann?"
+    ("comparison", _rule(
+        _CHARACTER + r".*\b(more|less|plus|moins)\b.*\b(than|que)\b.*" + _CHARACTER,
+    )),
+    # A person or theme followed through the book.
+    ("evolution", _rule(
+        r"\bevol(ve|ves|ved|ving|ution)\b", r"\bhow\b.+\b(chang|develop)(e|es|ed|s|ing)?\b",
+        r"\bover time\b", r"\bover the course of\b", r"\bbecomes? of\b", r"\barc of\b",
+        r"\b(across|through|throughout) (the |all )?(\w+ )?(volumes|novel|book|books|series)\b",
+        r"^\W*(please |can you )?(trace|track|follow)\b",
+        r"\bévolu\w+", r"\bcomment\b.+\bchang\w+", r"\bque devien(t|nent)\b", r"\bau fil d",
+        r"\b(à travers|dans) (tous )?les (\w+ )?(volumes|tomes)\b", r"\bdu début à la fin\b",
+        r"^\W*(retrace[rz]?|suivez|suivre)\b",
+    )),
+    # The bond between two characters, as opposed to a single scene they share.
+    ("bond", _rule(
+        r"\b(relationship|bond|friendship|get (on|along)|relations?|rapports?|liens?|amitié)\b.*"
+        + _CHARACTER + r".*" + _CHARACTER,
+        _CHARACTER + r".*\b(relationship|bond|friendship|relations?|rapports?|liens?)\b.*" + _CHARACTER,
+        _CHARACTER + r".*" + _CHARACTER + r".*\b(get (on|along)|s'entendent)\b",
+    )),
+    # Reading on from, or back from, a scene.
+    ("sequence", _rule(
+        r"\bwhat (happen(s|ed)|comes?|came|is happening|was happening)\b( \w+)?? (after|before|next|then)\b",
+        r"\b(comes?|happens?) next\b",
+        r"\bque se passe-t-il( \w+)?? (après|ensuite|avant)\b", r"^\W*et (ensuite|après)\b",
+    )),
+    # Where things are in the seven volumes, or every place they occur.
+    ("layout", _rule(
+        r"\b(which|what) (volume|book|chapter)s?\b", r"\bchapters? (are|is) about\b",
+        r"\b(when|where)\b.+\b(first|last) (appear|see|meet|mention|hear)",
+        r"\b(every|each) (time|mention|appearance)\b", r"\ball the (times|mentions|appearances)\b",
+        r"\bquel(le)?s? (volume|tome|chapitre)s?\b",
+        r"\b(quand|où)\b.+\b(première|dernière) fois\b",
+        r"\btoutes les (apparitions|occurrences|mentions|fois)\b",
+    )),
+    # Two questions joined by "and".
+    ("multi_question", _rule(
+        r"^\W*(who|what|where|when|why|how)\b.+\band (who|what|where|when|why|how) "
+        r"(is|are|was|were|do|does|did|has|have)\b",
+        r"^\W*(qui|que|où|quand|comment|pourquoi|quel\w*)\b.+\bet (où|quand|comment|pourquoi) \w",
+    )),
+]
 
 
 def route_query(query: str, history: Optional[list[dict]] = None) -> tuple[bool, str]:
     """Decide fast-path vs agent for a query and return (chose_agent, rule).
 
     Routes on the *current query's* complexity only (C2) — history no longer
-    forces the agent, because the fast path is now history-aware (C1). Supports
-    French comparative queries (C3)."""
+    forces the agent, because the fast path is now history-aware (C1). Covers
+    English and French (C3)."""
     if not config.AGENT_ENABLED:
         return False, "agent_disabled"
 
-    if _COMPLEX_PATTERNS.search(query):
-        return True, "complex_pattern"
+    text = " ".join(query.replace("\u2019", "'").split())
 
-    # Multi-part questions (several '?' or explicit enumeration) benefit from the
-    # agent's multi-search decomposition.
-    if query.count("?") >= 2:
+    # Several questions in one message; "really??" is still a single question.
+    if len(re.findall(r"\w[^?]*\?", text)) >= 2:
         return True, "multi_question"
+
+    for name, pattern in _AGENT_RULES:
+        if pattern.search(text):
+            return True, name
 
     return False, "fast_default"
 
