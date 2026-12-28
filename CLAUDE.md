@@ -47,7 +47,7 @@ python scripts/download_french_corpus.py   # FR from Wikisource
 python scripts/align_sentences.py          # Offline, anchored on shared names
 python scripts/refine_alignment.py --apply # Needs Cohere
 python scripts/repair_french_alignment.py --apply
-python scripts/ingest_pinecone.py --index proust-index-v3  # Namespaces "en" and "fr"
+python scripts/ingest_pinecone.py --index proust-index-v3  # Namespaces "en" and "fr"; again after any text change
 ```
 
 ### Testing

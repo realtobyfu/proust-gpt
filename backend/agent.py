@@ -34,6 +34,10 @@ from retrieval import (
     _stitch_context,
     _format_passages,
     _preview_passage,
+    clear_model_failure,
+    collect_explore,
+    note_model_failure,
+    retrieve_passages_locally,
     cap_history,
     get_llm,
     get_agent_llm,
@@ -55,6 +59,7 @@ class _PassageAccumulator:
 
     def __init__(self) -> None:
         self.passages: list[dict] = []
+        self.used_keyword_search = False
         self._pos_by_index: dict[int, int] = {}
         # LangGraph runs the tool calls of one step in parallel threads.
         self._lock = threading.Lock()
@@ -125,13 +130,11 @@ def _build_tools(lang: str, acc: _PassageAccumulator):
             reranker = get_reranker()
             reranked = list(reranker.compress_documents(candidates, query))[: config.RERANK_TOP_N]
             docs = _stitch_context(reranked, lang=lang)
-            batch = acc.add(_format_passages(docs, lang=lang))
-        except Exception as e:  # noqa: BLE001 — surface a usable message, don't crash the graph
-            logger.warning("search_passages failed: %s", e)
-            return (
-                "Search is temporarily unavailable (service error). Answer from "
-                "passages already gathered, or try find_character_mentions."
-            )
+        except Exception as e:  # noqa: BLE001 — any provider failure has the same remedy
+            logger.warning("search_passages failed, using local keyword search: %s", e)
+            docs = retrieve_passages_locally(query, lang=lang, volume=volume)
+            acc.used_keyword_search = True
+        batch = acc.add(_format_passages(docs, lang=lang))
         if not batch:
             scope = f" in Volume {volume}" if volume else ""
             return f"No passages found{scope}."
@@ -151,10 +154,20 @@ def _build_tools(lang: str, acc: _PassageAccumulator):
             after: Number of passages to fetch after (default 2).
         """
         found: list[dict] = []
-        for offset in range(-before, after + 1):
-            p = get_passage_text(passage_index + offset, lang=lang)
-            if p:
-                found.append(p)
+        here = get_passage_text(passage_index, lang=lang)
+        if here and here["text"]:
+            found.append(here)
+        # Some rows of the corpus are blank, so walk past them.
+        for step, wanted in ((-1, before), (1, after)):
+            index, near = passage_index, []
+            while here and len(near) < min(wanted, 10):
+                index += step
+                p = get_passage_text(index, lang=lang)
+                if p is None:
+                    break
+                if p["text"]:
+                    near.append(p)
+            found = near[::-1] + found if step < 0 else found + near
         if not found:
             return "Passage not found."
         batch = acc.add(found)
@@ -348,8 +361,26 @@ def _rule(*patterns: str) -> re.Pattern:
     return re.compile("|".join(patterns), re.IGNORECASE)
 
 
+class _InOrder:
+    """Matches when the given patterns occur one after another. One regex with
+    ".*" between them can take minutes on a crafted question, and holds up every
+    other request meanwhile; this reads the question once."""
+
+    def __init__(self, *patterns: str) -> None:
+        self._steps = [_rule(p) for p in patterns]
+
+    def search(self, text: str) -> bool:
+        pos = 0
+        for step in self._steps:
+            match = step.search(text, pos)
+            if not match:
+                return False
+            pos = match.end()
+        return True
+
+
 # Checked in order; the first match names the decision in the request log.
-_AGENT_RULES: list[tuple[str, re.Pattern]] = [
+_AGENT_RULES: list[tuple[str, re.Pattern | _InOrder]] = [
     # Two things weighed against each other. "Different" alone does not count.
     ("comparison", _rule(
         # "Compare X and Y", not "what does Proust compare X to?", which is a simile.
@@ -363,8 +394,8 @@ _AGENT_RULES: list[tuple[str, re.Pattern]] = [
         r"\bcontrastes?\b", r"\bde la même (façon|manière)\b",
     )),
     # "Is Charlus more tragic than Swann?"
-    ("comparison", _rule(
-        _CHARACTER + r".*\b(more|less|plus|moins)\b.*\b(than|que)\b.*" + _CHARACTER,
+    ("comparison", _InOrder(
+        _CHARACTER, r"\b(more|less|plus|moins)\b", r"\b(than|que)\b", _CHARACTER,
     )),
     # A person or theme followed through the book.
     ("evolution", _rule(
@@ -377,12 +408,14 @@ _AGENT_RULES: list[tuple[str, re.Pattern]] = [
         r"^\W*(retrace[rz]?|suivez|suivre)\b",
     )),
     # The bond between two characters, as opposed to a single scene they share.
-    ("bond", _rule(
-        r"\b(relationship|bond|friendship|get (on|along)|relations?|rapports?|liens?|amitié)\b.*"
-        + _CHARACTER + r".*" + _CHARACTER,
-        _CHARACTER + r".*\b(relationship|bond|friendship|relations?|rapports?|liens?)\b.*" + _CHARACTER,
-        _CHARACTER + r".*" + _CHARACTER + r".*\b(get (on|along)|s'entendent)\b",
+    ("bond", _InOrder(
+        r"\b(relationship|bond|friendship|get (on|along)|relations?|rapports?|liens?|amitié)\b",
+        _CHARACTER, _CHARACTER,
     )),
+    ("bond", _InOrder(
+        _CHARACTER, r"\b(relationship|bond|friendship|relations?|rapports?|liens?)\b", _CHARACTER,
+    )),
+    ("bond", _InOrder(_CHARACTER, _CHARACTER, r"\b(get (on|along)|s'entendent)\b")),
     # Reading on from, or back from, a scene.
     ("sequence", _rule(
         r"\bwhat (happen(s|ed)|comes?|came|is happening|was happening)\b( \w+)?? (after|before|next|then)\b",
@@ -535,9 +568,13 @@ def _stream_agent(
     yield {"type": "status", "status": intro}
 
     sent = 0
+    told_keyword_search = False
 
     def flush_sources():
-        nonlocal sent
+        nonlocal sent, told_keyword_search
+        if acc.used_keyword_search and not told_keyword_search:
+            told_keyword_search = True
+            yield {"type": "metadata", "retrieval": "lexical"}
         while sent < len(acc.passages):
             p = acc.passages[sent]
             sent += 1
@@ -604,6 +641,8 @@ def _stream_agent(
                 msg_chunk, _meta = chunk
                 if not isinstance(msg_chunk, AIMessage):
                     continue
+                if msg_chunk.content != _OUT_OF_STEPS:
+                    clear_model_failure()
                 # Structured tool-call chunks carry no answer text — skip them.
                 if getattr(msg_chunk, "tool_call_chunks", None):
                     answered = False
@@ -628,7 +667,8 @@ def _stream_agent(
     except GraphRecursionError:
         logger.warning("Agent hit recursion limit — degrading to evidence-only answer")
         answered = False
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        note_model_failure(e)
         # With evidence in hand an answer is still possible. Without it, let the
         # server report the failure instead of blaming the reader's question.
         # Someone who has written about their day always gets a reply.
@@ -649,12 +689,19 @@ def _stream_agent(
             else _degraded_answer(acc, messages, lang)
         )
         for text in fallback:
-            yield from write(text)
+            if isinstance(text, dict):
+                yield text
+            else:
+                yield from write(text)
         yield from write("", last=True)
     yield {"type": "done", "done": True}
 
 
-def _degraded_answer(acc, messages, lang) -> Generator[str, None, None]:
+# Sent before a fixed notice that stands in for the model's answer.
+_NOT_GENERATED = {"type": "metadata", "generated": False}
+
+
+def _degraded_answer(acc, messages, lang) -> Generator[str | dict, None, None]:
     """One final tool-free LLM call answering from gathered evidence (A4/D2)."""
     question = ""
     for m in reversed(messages):
@@ -663,6 +710,7 @@ def _degraded_answer(acc, messages, lang) -> Generator[str, None, None]:
             break
 
     if not acc.passages:
+        yield _NOT_GENERATED
         yield _NO_PASSAGES["fr" if lang == "fr" else "en"]
         return
 
@@ -675,28 +723,34 @@ def _degraded_answer(acc, messages, lang) -> Generator[str, None, None]:
     try:
         for chunk in get_llm().stream(prompt):
             if chunk.content:
+                clear_model_failure()
                 wrote = True
                 yield chunk.content
     except Exception as e:  # noqa: BLE001
+        note_model_failure(e)
         logger.warning("Degraded answer failed: %s", e)
         wrote = False
     if not wrote:
+        yield _NOT_GENERATED
         yield " " + _NO_ANSWER["fr" if lang == "fr" else "en"]
 
 
-def _degraded_reflection(messages, lang) -> Generator[str, None, None]:
+def _degraded_reflection(messages, lang) -> Generator[str | dict, None, None]:
     """One tool-free reply to the person when the Reflect agent did not finish."""
     system = _REFLECT_DEGRADE_FR if lang == "fr" else _REFLECT_DEGRADE
     wrote = False
     try:
         for chunk in get_llm().stream([SystemMessage(content=system), *messages]):
             if chunk.content:
+                clear_model_failure()
                 wrote = True
                 yield chunk.content
     except Exception as e:  # noqa: BLE001
+        note_model_failure(e)
         logger.warning("Degraded reflection failed: %s", e)
         wrote = False
     if not wrote:
+        yield _NOT_GENERATED
         yield " " + _REFLECT_NO_REPLY["fr" if lang == "fr" else "en"]
 
 
@@ -738,22 +792,11 @@ def stream_reflect_agent_response(
 # ── Non-streaming wrappers ────────────────────────────────────────────────────
 
 
-def _collect(gen) -> dict:
-    reply_parts: list[str] = []
-    passages: list[dict] = []
-    for event in gen:
-        if event["type"] == "token":
-            reply_parts.append(event["token"])
-        elif event["type"] == "sources":
-            passages.extend(event["passages"])
-    return {"reply": "".join(reply_parts), "passages": passages}
-
-
 def query_agent(query: str, history: Optional[list[dict]] = None, lang: str = "en") -> dict:
     """Run the Explore agent non-streaming."""
-    return _collect(stream_agent_response(query, history=history, lang=lang))
+    return collect_explore(stream_agent_response(query, history=history, lang=lang))
 
 
 def query_reflect_agent(message: str, history: Optional[list[dict]] = None, lang: str = "en") -> dict:
     """Run the Reflect agent non-streaming."""
-    return _collect(stream_reflect_agent_response(message, history=history, lang=lang))
+    return collect_explore(stream_reflect_agent_response(message, history=history, lang=lang))

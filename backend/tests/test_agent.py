@@ -332,15 +332,15 @@ def test_graph_says_so_when_no_answer_can_be_written(monkeypatch):
 
 
 def test_failed_search_leaves_no_citation_behind(monkeypatch):
-    """The tool reports an error, and the model cites a passage regardless."""
+    """Nothing is found either way, and the model cites a passage regardless."""
     def fail(*args, **kwargs):
         raise RuntimeError("search is down")
 
     monkeypatch.setattr(A, "_pinecone_query", fail)
     acc = A._PassageAccumulator()
     explore_tools, _ = A._build_tools("en", acc)
-    result = explore_tools[0].invoke({"query": "tea"})
-    assert "unavailable" in result and acc.passages == []
+    result = explore_tools[0].invoke({"query": "zzyzx"})
+    assert "No passages found" in result and acc.passages == []
     events = _run(_FakeAgent(acc, tokens=["The tea returns [", "1]."]), acc)
     assert "".join(e.get("token", "") for e in events) == "The tea returns."
 

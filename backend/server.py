@@ -534,7 +534,11 @@ async def explore_lost_time(request: Request, body: QueryRequest):
 @app.post("/api/reflect")
 @limiter.limit(config.CHAT_RATE_LIMIT)
 async def reflect_on_day(request: Request, body: QueryRequest):
-    """Non-streaming reflection endpoint. 503 when no language model is available."""
+    """Non-streaming reflection endpoint. 503 when no language model is available.
+
+    If the model fails while the agent is working, the person still gets a short
+    fixed reply (200, "generated": false), since they may have written about
+    something hard."""
     message = body.message or ""
 
     if not message:
@@ -547,7 +551,8 @@ async def reflect_on_day(request: Request, body: QueryRequest):
     try:
         if config.REFLECT_AGENT_ENABLED:
             result = await asyncio.to_thread(query_reflect_agent, message, history, lang)
-            return {"reply": result["reply"], "passages": result.get("passages", [])}
+            return {"reply": result["reply"], "passages": result.get("passages", []),
+                    "generated": result.get("generated", True)}
         reply = await asyncio.to_thread(query_reflect, message, lang, history)
         return {"reply": reply}
     except Exception as e:  # noqa: BLE001 — log details, return generic 5xx (B4/B6)

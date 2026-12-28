@@ -186,7 +186,8 @@ python scripts/repair_french_alignment.py --apply
 # 6. Verify alignment quality
 python scripts/verify_alignment.py
 
-# 7. Ingest into Pinecone
+# 7. Ingest into Pinecone. Needed after any change to the text: searches rank
+#    passages by what was last ingested (the text shown is always the local one).
 python scripts/ingest_pinecone.py --index proust-index-v3
 ```
 

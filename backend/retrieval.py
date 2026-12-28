@@ -48,10 +48,14 @@ class SearchNotConfigured(ValueError):
     """Raised when the hosted passage search is missing an API key."""
 
 
+class EmptyReply(RuntimeError):
+    """Raised when the language model answers with no text at all."""
+
+
 def is_model_unavailable(exc: BaseException) -> bool:
     """True when the language model has no key or its provider failed, as
-    opposed to a fault in our own code."""
-    return isinstance(exc, (ModelNotConfigured, GroqAPIError))
+    opposed to a fault in our own code. An empty reply counts as a failure."""
+    return isinstance(exc, (ModelNotConfigured, EmptyReply, GroqAPIError))
 
 
 # ── SSE preview truncation ────────────────────────────────────────────────────
@@ -359,6 +363,7 @@ def _pinecone_query(
         metadata = match.metadata or {}
         text_en = metadata.pop("text", "")
         text_fr = metadata.pop("text_fr", "")
+        text_en, text_fr = _book_text(metadata.get("index"), text_en, text_fr)
         # Use French text when requested; fall back to English if FR is empty
         if lang == "fr" and text_fr:
             page_content = text_fr
@@ -429,12 +434,19 @@ def _fetch_adjacent_passages(indices: set[int], lang: str = "en") -> dict[int, s
     texts = {}
     for vec_id, vec_data in result.vectors.items():
         idx = int(vec_id.replace("passage-", ""))
-        if lang == "fr":
-            text = vec_data.metadata.get("text_fr", "") or vec_data.metadata.get("text", "")
-        else:
-            text = vec_data.metadata.get("text", "")
-        texts[idx] = text
+        text_en, text_fr = _book_text(
+            idx, vec_data.metadata.get("text", ""), vec_data.metadata.get("text_fr", ""))
+        texts[idx] = (lang == "fr" and text_fr) or text_en
     return texts
+
+
+def _book_text(index, text_en: str, text_fr: str) -> tuple[str, str]:
+    """The passage as the reader shows it. The index stores its own copy of the
+    text, which keeps old mistakes until it is ingested again."""
+    p = get_passage_text(int(index), lang="both") if index is not None else None
+    if not p:
+        return text_en, text_fr
+    return p["text"] or text_en, p["text_fr"] or ""
 
 
 @traceable(name="stitch_context")
@@ -524,10 +536,12 @@ def _local_adjacent_passages(indices: set[int], lang: str = "en") -> dict[int, s
     return {i: p["text"] for i, p in found.items() if p}
 
 
-def retrieve_passages_locally(query: str, lang: str = "en", limit: Optional[int] = None) -> list[Document]:
+def retrieve_passages_locally(
+    query: str, lang: str = "en", limit: Optional[int] = None, volume: Optional[int] = None,
+) -> list[Document]:
     """Keyword search over the local corpus, in the shape retrieve_passages returns."""
     docs = []
-    for p in lexical.search(query, lang=lang, limit=limit or config.RERANK_TOP_N):
+    for p in lexical.search(query, lang=lang, limit=limit or config.RERANK_TOP_N, volume=volume):
         text, text_fr = p.get("text", ""), p.get("text_fr") or ""
         docs.append(Document(
             page_content=text_fr if lang == "fr" else text,
@@ -739,6 +753,11 @@ def stream_rag_response(
     rest = citations.finish()
     if rest:
         yield {"type": "token", "token": rest}
+    if not accumulated.strip():
+        # A reasoning model can spend its whole budget before writing anything.
+        logger.warning("The model returned an empty answer")
+        yield from _no_answer_events(lang, source, len(docs))
+        return
 
     yield {"type": "done", "done": True}
 
@@ -787,6 +806,8 @@ def stream_reflect_response(
             yield {"type": "token", "token": chunk.content}
             if _detect_repetition(accumulated):
                 break
+    if not accumulated.strip():
+        raise EmptyReply("The model returned an empty reply")
 
     yield {"type": "done", "done": True}
 
@@ -796,6 +817,8 @@ def query_reflect(message: str, lang: str = "en", history: Optional[list[dict]] 
     llm = get_llm()
     messages = _reflect_messages(message, lang, history)
     response = llm.invoke(messages)
+    if not (response.content or "").strip():
+        raise EmptyReply("The model returned an empty reply")
     return response.content
 
 
