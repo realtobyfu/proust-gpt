@@ -9,7 +9,7 @@ import type { SearchLanguage } from './search';
 const dataUrl = (path: string) => new URL(import.meta.env.BASE_URL + path, document.baseURI).href;
 
 const chapters = manifest.volumes.flatMap(v =>
-  v.chapters.map(c => ({ ...c, volume: v.volume, volumeName: v.name })),
+  v.chapters.map(c => ({ ...c, volume: v.volume, volumeName: v.name, frenchOnly: v.frenchOnly })),
 );
 
 const files = new Map<string, Promise<ChapterFile>>();
@@ -60,7 +60,7 @@ export const readApi: ReadApi = {
 
     // English is always needed: it stands in where the French is missing.
     const [en, fr] = await Promise.all([
-      loadFile(found.en),
+      loadFile(found.en ?? found.fr),
       lang === 'en' ? null : loadFile(found.fr),
     ]);
 
@@ -69,18 +69,20 @@ export const readApi: ReadApi = {
       const english = en.text[from + i];
       const french = fr?.text[from + i];
       const passage = { book: found.volumeName, chapter: found.name, volume, index, text: english };
+      if (found.frenchOnly) return passage; // `en` holds the French here
       if (lang === 'both') return { ...passage, text_fr: french };
       if (lang === 'fr') return { ...passage, text: french || english, text_unavailable: !french };
       return passage;
     });
 
-    const nameLang = lang === 'en' ? 'en' : 'fr';
+    const nameLang = lang === 'en' && !found.frenchOnly ? 'en' : 'fr';
     return {
       passages,
       total_in_chapter: found.count,
       volume_name: displayName(found.volumeName, nameLang),
       chapter_name: displayName(found.name, nameLang),
       chapter_name_en: displayName(found.name, 'en'),
+      french_only: found.frenchOnly,
       prev_chapter: asNav(chapters[at - 1]),
       next_chapter: asNav(chapters[at + 1]),
     };
@@ -88,7 +90,7 @@ export const readApi: ReadApi = {
 
   locate: async index => {
     const chapter = chapters.find(c => index >= c.first && index <= c.last);
-    const position = chapter ? (await loadFile(chapter.en)).index.indexOf(index) : -1;
+    const position = chapter ? (await loadFile(chapter.en ?? chapter.fr)).index.indexOf(index) : -1;
     if (!chapter || position < 0) throw new Error(`No passage ${index}`);
     return {
       volume: chapter.volume,
@@ -150,7 +152,10 @@ export function searchPassages(
       query,
       limit,
       pageSize: PASSAGES_PER_PAGE,
-      sources: chapters.map(c => ({ url: dataUrl(c[lang]), volume: c.volume, chapter: c.name })),
+      sources: chapters.flatMap(c => {
+        const file = c[lang];
+        return file ? [{ url: dataUrl(file), volume: c.volume, chapter: c.name }] : [];
+      }),
     };
     current.postMessage(request);
   });

@@ -18,6 +18,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc --noEmit
+      # Also fails if demo/ is out of date with the corpus
+      - run: npm test
       - run: npm run build
 
   # ─── Backend: pytest with mocked services ───────────────────

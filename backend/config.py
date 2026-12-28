@@ -20,9 +20,11 @@ class Config(BaseSettings):
 
     # Groq LLM settings
     GROQ_API_KEY: str = ""
-    LLM_MODEL_NAME: str = "llama-3.3-70b-versatile"
+    LLM_MODEL_NAME: str = "openai/gpt-oss-120b"
+    # Set to "" for a model that does not take this setting
+    LLM_REASONING_EFFORT: str = "low"
     LLM_TEMPERATURE: float = 0.6
-    LLM_MAX_TOKENS: int = 800
+    LLM_MAX_TOKENS: int = 2000  # may include the model's reasoning
     LLM_FREQUENCY_PENALTY: float = 0.6
 
     # Cohere settings

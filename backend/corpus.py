@@ -6,6 +6,7 @@ functions for browsing volumes, chapters, and paginated passages.
 """
 
 import json
+from bisect import bisect_left
 from pathlib import Path
 from collections import OrderedDict
 
@@ -30,7 +31,7 @@ _FRENCH_NAMES = {
     # Chapter names (Vol 2)
     "Madame Swann at Home": "Autour de Mme Swann",
     "Place-Names: The Place": "Noms de pays : le pays",
-    "Seascape, with Frieze of Girls": "Autour de Mme Swann (suite)",
+    "Seascape, with Frieze of Girls": "Noms de pays : le pays (suite)",
     # Vol 3 part names
     "Part 1": "Première partie",
     "Part 2": "Deuxième partie",
@@ -87,6 +88,16 @@ def _load():
 
     # Build volume -> chapter -> passage indices, preserving document order
     for idx, p in enumerate(_passages):
+        # Build reverse lookup from passage index field to array position
+        passage_index = p.get("index")
+        if passage_index is not None:
+            _index_to_pos[passage_index] = idx
+
+        # A row with no text in either language keeps its number, but there is
+        # nothing in it to read.
+        if not p.get("text") and not p.get("text_fr"):
+            continue
+
         vol = p.get("volume", 1)
         chapter = p.get("chapter", "Unknown")
         if vol not in _structure:
@@ -94,11 +105,6 @@ def _load():
         if chapter not in _structure[vol]:
             _structure[vol][chapter] = []
         _structure[vol][chapter].append(idx)
-
-        # Build reverse lookup from passage index field to array position
-        passage_index = p.get("index")
-        if passage_index is not None:
-            _index_to_pos[passage_index] = idx
 
     # Build ordered chapter list
     _chapter_order = [
@@ -183,7 +189,7 @@ def get_chapter_passages(
         if lang == "fr":
             fr_text = p.get("text_fr")
             entry["text"] = fr_text if fr_text else clean_passage_text(p.get("text", ""))
-            entry["text_unavailable"] = fr_text is None
+            entry["text_unavailable"] = not fr_text
         elif lang == "both":
             entry["text"] = clean_passage_text(p.get("text", ""))
             entry["text_fr"] = p.get("text_fr")
@@ -267,7 +273,7 @@ def get_passage_text(passage_index: int, lang: str = "en") -> dict | None:
     if lang == "fr":
         fr_text = p.get("text_fr")
         result["text"] = fr_text if fr_text else clean_passage_text(p.get("text", ""))
-        result["text_unavailable"] = fr_text is None
+        result["text_unavailable"] = not fr_text
     elif lang == "both":
         result["text"] = clean_passage_text(p.get("text", ""))
         result["text_fr"] = p.get("text_fr")
@@ -336,7 +342,8 @@ def locate_passage(passage_index: int) -> dict | None:
         return None
 
     chapter_indices = _structure[vol][chapter]
-    position_in_chapter = chapter_indices.index(pos)
+    # A blank row is not in the chapter: go to the next one that is
+    position_in_chapter = min(bisect_left(chapter_indices, pos), len(chapter_indices) - 1)
     page = position_in_chapter // 20  # matches PASSAGES_PER_PAGE in ReadingView
 
     return {

@@ -142,7 +142,10 @@ export function useStreamingQuery(options: {
       body: JSON.stringify(body),
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
 
     if (mode === 'reflect') {
       setResponse(data.reply || '');

@@ -13,9 +13,9 @@ A full-stack web application combining RAG (Retrieval-Augmented Generation) with
 
 ## Try it without keys
 
-<!-- Demo: https://realtobyfu.github.io/proust-gpt/demo/ -->
+**[Read and search the novel in your browser](https://realtobyfu.github.io/proust-gpt/demo/)**, in English and French. It is a static page: no server, no account, and no language model. The last volume is in French only there, because its 1931 English translation is still under US copyright until the end of 2026.
 
-Reading also works in a local run without any keys: the text ships with the repository. Asking questions needs keys for Pinecone, Cohere and Groq.
+A local run without keys can also read, and answers a question with the passages that share its words. It says that no answer was written. Meaning-based search needs Cohere and Pinecone keys; written answers need a Groq key.
 
 ## Technology Stack
 
@@ -29,7 +29,7 @@ Reading also works in a local run without any keys: the text ships with the repo
 ### Backend
 - **FastAPI** with streaming SSE endpoints
 - **LangGraph** for agentic tool orchestration (ReAct agent)
-- **Groq API** with `llama-3.3-70b-versatile` (set by `LLM_MODEL_NAME`)
+- **Groq API** with `openai/gpt-oss-120b` (set by `LLM_MODEL_NAME`)
 - **Cohere** embed-v4.0 (1536-dim multilingual embeddings) + rerank-v3.5
 - **Pinecone** serverless vector database
 - **Docker** support for containerized deployment
@@ -240,7 +240,7 @@ docker-compose up --build              # Frontend and backend together on localh
 
 ### Environment Variables
 
-The server starts without any of these. The first three are needed for search and answers.
+The server starts without any of these. The first three are needed for meaning-based search and written answers.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
@@ -248,7 +248,8 @@ The server starts without any of these. The first three are needed for search an
 | `GROQ_API_KEY` | Yes | — | Groq LLM API |
 | `COHERE_API_KEY` | Yes | — | Cohere embeddings and reranking |
 | `PINECONE_INDEX_NAME` | No | `proust-index-v3` | Pinecone index name |
-| `LLM_MODEL_NAME` | No | `llama-3.3-70b-versatile` | LLM model |
+| `LLM_MODEL_NAME` | No | `openai/gpt-oss-120b` | LLM model |
+| `LLM_REASONING_EFFORT` | No | `low` | Set it to empty for a model without this setting |
 | `AGENT_ENABLED` | No | `True` | Enable agentic orchestration for Explore mode |
 | `REFLECT_AGENT_ENABLED` | No | `True` | Enable corpus access for Reflect mode |
 | `AGENT_MAX_STEPS` | No | `4` | Max tool calls per agent query |
@@ -266,12 +267,13 @@ The server starts without any of these. The first three are needed for search an
 **Reading (no keys needed):**
 - `GET /api/read/toc` — Volumes and chapters
 - `GET /api/read/chapter` — A page of passages (`volume`, `chapter`, `offset`, `limit`, `lang=en|fr|both`)
+- `GET /api/read/search` — Keyword search over the text
 - `GET /api/read/passage_text` — One passage by `index`
 - `GET /api/read/locate` — Where a passage sits in the reading view
 - `GET /api/read/paths` — Guided reading paths
 
 **Health:**
-- `GET /health` — Health check with Pinecone/LLM status
+- `GET /health` — Health check: Pinecone and LLM status, and which features work now
 
 ### SSE Event Format
 

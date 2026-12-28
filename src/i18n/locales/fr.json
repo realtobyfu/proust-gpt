@@ -1,6 +1,6 @@
 {
   "common": {
-    "proustGpt": "PROUST GPT",
+    "proustGpt": "ProustGPT",
     "about": "À propos",
     "read": "Lire",
     "chat": "Discussion",
@@ -20,7 +20,7 @@
     "language": "Langue"
   },
   "landing": {
-    "subtitle": "Lisez et parcourez À la recherche du temps perdu de Marcel Proust : les sept volumes, en français et en traduction anglaise.",
+    "subtitle": "Lisez et parcourez À la recherche du temps perdu de Marcel Proust, en français et en traduction anglaise.",
     "question": "Que souhaitez-vous explorer ?",
     "placeholder": "Posez une question sur un thème, un personnage ou un passage...",
     "divider": "ou réfléchissez à votre propre expérience",
@@ -185,7 +185,8 @@
     "bilingualHide": "Masquer la traduction",
     "bilingualShow": "Afficher la traduction côte à côte",
     "bilingualTocNote": "Ouvrez un chapitre et choisissez EN + FR pour lire le français de Proust à côté de l'anglais. Quelques passages n'ont pas encore leur texte français : c'est indiqué.",
-    "loadFailed": "Le texte n’a pas pu être chargé. Vérifiez votre connexion ou essayez un navigateur plus récent."
+    "loadFailed": "Le texte n’a pas pu être chargé. Vérifiez votre connexion ou essayez un navigateur plus récent.",
+    "frenchOnly": "Dans cette version, ce volume est pour l’instant en français seulement. Sa traduction anglaise, de 1931, devrait entrer dans le domaine public aux États-Unis le 1er janvier 2027."
   },
   "about": {
     "title": "À propos de ProustGPT",
@@ -237,7 +238,7 @@
   },
   "search": {
     "title": "Chercher dans le livre",
-    "note": "Trouve des passages d’après leurs mots, dans les sept volumes. Les résultats sont le texte de Proust (ou sa traduction anglaise) ; aucune IA ne résume ni ne répond.",
+    "note": "Trouve des passages d’après leurs mots, dans les sept volumes en français et les six premiers en anglais. Les résultats sont le texte de Proust (ou sa traduction anglaise) ; aucune IA ne résume ni ne répond.",
     "placeholder": "Quelques mots, ou une phrase dont vous vous souvenez",
     "searchIn": "Chercher dans :",
     "english": "la traduction anglaise",

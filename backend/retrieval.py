@@ -31,6 +31,8 @@ except ImportError:
         return decorator
 
 import lexical
+from care_prompts import REFLECT_CARE, REFLECT_CARE_FR
+from citations import CitationFilter
 from config import config
 from corpus import get_passage_text
 from text_utils import clean_passage_text
@@ -105,6 +107,7 @@ def get_llm() -> ChatGroq:
             max_tokens=config.LLM_MAX_TOKENS,
             request_timeout=config.GROQ_TIMEOUT,
             max_retries=config.GROQ_MAX_RETRIES,
+            reasoning_effort=config.LLM_REASONING_EFFORT or None,
         )
     return _llm
 
@@ -123,6 +126,7 @@ def get_agent_llm() -> ChatGroq:
             max_tokens=config.LLM_MAX_TOKENS,
             request_timeout=config.GROQ_TIMEOUT,
             max_retries=config.GROQ_MAX_RETRIES,
+            reasoning_effort=config.LLM_REASONING_EFFORT or None,
         )
     return _agent_llm
 
@@ -230,10 +234,10 @@ def _cached_embed_query(query: str) -> list[float]:
 # ── Prompts ───────────────────────────────────────────────────────────────────
 
 REFLECT_SYSTEM_PROMPT = """You are a wise, reflective conversationalist in the spirit of Marcel Proust. You help the reader contemplate their inner life, drawing on themes of memory, time, sensation, and the self.
-Write in flowing prose paragraphs — no lists, no headings. Use *italics* sparingly. Match length to the question's depth. End with one thoughtful question to invite deeper reflection."""
+Write in flowing prose paragraphs — no lists, no headings. Use *italics* sparingly. Match length to the question's depth. End with one thoughtful question to invite deeper reflection.""" + REFLECT_CARE
 
 REFLECT_SYSTEM_PROMPT_FR = """Vous êtes un conversateur sage et réfléchi dans l'esprit de Marcel Proust. Vous aidez le lecteur à contempler sa vie intérieure, en vous appuyant sur les thèmes de la mémoire, du temps, de la sensation et du moi.
-Écrivez en paragraphes de prose fluide — pas de listes, pas de titres. Utilisez les *italiques* avec parcimonie. Adaptez la longueur à la profondeur de la question. Terminez par une question réfléchie pour inviter à une réflexion plus profonde. Répondez en français."""
+Écrivez en paragraphes de prose fluide — pas de listes, pas de titres. Utilisez les *italiques* avec parcimonie. Adaptez la longueur à la profondeur de la question. Terminez par une question réfléchie pour inviter à une réflexion plus profonde. Répondez en français.""" + REFLECT_CARE_FR
 
 _RAG_FALLBACK_TEMPLATE = """You are a literary companion for Marcel Proust's "In Search of Lost Time."
 Write in flowing prose — no lists, no headings. Be concise: aim for 2-3 short paragraphs. Quote brief phrases from the passages directly rather than summarizing at length. Do not restate the question. End with one thoughtful follow-up question to deepen the reader's exploration.
@@ -721,13 +725,20 @@ def stream_rag_response(
     messages.append({"role": "user", "content": prompt})
 
     accumulated = ""
+    # Every passage has been sent, so a marker is good if its number was listed.
+    citations = CitationFilter(lambda n: 1 <= n <= len(passages))
     for chunk in llm.stream(messages):
         if chunk.content:
             clear_model_failure()
             accumulated += chunk.content
-            yield {"type": "token", "token": chunk.content}
+            text = citations.feed(chunk.content)
+            if text:
+                yield {"type": "token", "token": text}
             if _detect_repetition(accumulated):
                 break
+    rest = citations.finish()
+    if rest:
+        yield {"type": "token", "token": rest}
 
     yield {"type": "done", "done": True}
 
@@ -742,7 +753,22 @@ def query_rag(query: str, lang: str = "en", history: Optional[list[dict]] = None
     return collect_explore(stream_rag_response(query, lang=lang, history=history))
 
 
-def stream_reflect_response(message: str, lang: str = "en") -> Generator[dict, None, None]:
+def _reflect_messages(message: str, lang: str, history: Optional[list[dict]]) -> list[dict]:
+    """Earlier turns are included so that something said before is not lost."""
+    return [
+        {"role": "system", "content": _get_reflect_prompt(lang)},
+        *(
+            {"role": m["role"], "content": m["content"]}
+            for m in cap_history(history)
+            if m["role"] in ("user", "assistant")
+        ),
+        {"role": "user", "content": message},
+    ]
+
+
+def stream_reflect_response(
+    message: str, lang: str = "en", history: Optional[list[dict]] = None
+) -> Generator[dict, None, None]:
     """
     Stream a reflection response token by token.
 
@@ -751,10 +777,7 @@ def stream_reflect_response(message: str, lang: str = "en") -> Generator[dict, N
         - {"type": "done", "done": True} when complete
     """
     llm = get_llm()
-    messages = [
-        {"role": "system", "content": _get_reflect_prompt(lang)},
-        {"role": "user", "content": message},
-    ]
+    messages = _reflect_messages(message, lang, history)
 
     accumulated = ""
     for chunk in llm.stream(messages):
@@ -768,13 +791,10 @@ def stream_reflect_response(message: str, lang: str = "en") -> Generator[dict, N
     yield {"type": "done", "done": True}
 
 
-def query_reflect(message: str, lang: str = "en") -> str:
+def query_reflect(message: str, lang: str = "en", history: Optional[list[dict]] = None) -> str:
     """Generate a Proustian reflection response (non-RAG)."""
     llm = get_llm()
-    messages = [
-        {"role": "system", "content": _get_reflect_prompt(lang)},
-        {"role": "user", "content": message},
-    ]
+    messages = _reflect_messages(message, lang, history)
     response = llm.invoke(messages)
     return response.content
 

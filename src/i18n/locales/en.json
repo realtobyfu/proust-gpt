@@ -1,6 +1,6 @@
 {
   "common": {
-    "proustGpt": "PROUST GPT",
+    "proustGpt": "ProustGPT",
     "about": "About",
     "read": "Read",
     "chat": "Chat",
@@ -20,7 +20,7 @@
     "language": "Language"
   },
   "landing": {
-    "subtitle": "Read and search Marcel Proust's In Search of Lost Time: all seven volumes, in English and in the original French.",
+    "subtitle": "Read and search Marcel Proust's In Search of Lost Time, in English and in the original French.",
     "question": "What would you like to explore?",
     "placeholder": "Ask about a theme, character, or passage...",
     "divider": "or reflect on your own experience",
@@ -185,7 +185,8 @@
     "bilingualHide": "Hide translation",
     "bilingualShow": "Show side-by-side translation",
     "bilingualTocNote": "Open any chapter and choose EN + FR to read Proust's French beside the English. A few passages have no French yet, and say so.",
-    "loadFailed": "The text could not be loaded. Check your connection, or try a more recent browser."
+    "loadFailed": "The text could not be loaded. Check your connection, or try a more recent browser.",
+    "frenchOnly": "In this browser version, this volume is in French only for now. Its English translation, from 1931, is expected to enter the US public domain on January 1, 2027."
   },
   "about": {
     "title": "About ProustGPT",
@@ -237,7 +238,7 @@
   },
   "search": {
     "title": "Search the book",
-    "note": "Finds passages by their words, in all seven volumes. The results are Proust’s text (or its English translation); nothing is summarised or answered by an AI.",
+    "note": "Finds passages by their words, in all seven volumes in French and the first six in English. The results are Proust’s text (or its English translation); nothing is summarised or answered by an AI.",
     "placeholder": "A few words, or a line you remember",
     "searchIn": "Search in:",
     "english": "the English translation",

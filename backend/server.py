@@ -463,7 +463,7 @@ async def reflect_stream(request: Request, body: QueryRequest):
         if config.REFLECT_AGENT_ENABLED:
             reflection = stream_reflect_agent_response(message, history, lang)
         else:
-            reflection = stream_reflect_response(message, lang)
+            reflection = stream_reflect_response(message, lang, history)
         return with_reflect_error(reflection, lang)
 
     gen = async_sse_generator(reflect_events, summary=summary)
@@ -548,7 +548,7 @@ async def reflect_on_day(request: Request, body: QueryRequest):
         if config.REFLECT_AGENT_ENABLED:
             result = await asyncio.to_thread(query_reflect_agent, message, history, lang)
             return {"reply": result["reply"], "passages": result.get("passages", [])}
-        reply = await asyncio.to_thread(query_reflect, message, lang)
+        reply = await asyncio.to_thread(query_reflect, message, lang, history)
         return {"reply": reply}
     except Exception as e:  # noqa: BLE001 — log details, return generic 5xx (B4/B6)
         note_model_failure(e)

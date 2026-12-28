@@ -18,6 +18,8 @@ ProustGPT is a full-stack web application combining RAG (Retrieval-Augmented Gen
 npm install          # Install dependencies
 npm run dev          # Start Vite dev server (localhost:5173)
 npm run build        # TypeScript compile + Vite build
+npm test             # Browser demo: search, data, and that demo/ is up to date
+npm run build:demo   # Rebuild demo/, the browser version GitHub Pages serves; commit the result
 npm run preview      # Preview production build
 ```
 
@@ -111,13 +113,13 @@ The RAG system uses LangChain for orchestration with API-based services:
 1. **Retrieval** - Pinecone vector search (k=20 candidates)
 2. **Reranking** - Cohere `rerank-v3.5` (narrows to top 5)
 3. **Embedding** - Cohere `embed-v4.0` (1536 dimensions)
-4. **Generation** - Groq API (`llama-3.3-70b-versatile`)
+4. **Generation** - Groq API (`openai/gpt-oss-120b`)
 
 Queries that look like comparisons or several questions go to the agent instead (`route_query` in `agent.py`).
 
 ### Models
 - **Embedding:** Cohere `embed-v4.0` (1536-dim, via langchain-cohere CohereEmbeddings)
-- **LLM:** `llama-3.3-70b-versatile` on Groq, via langchain-groq ChatGroq
+- **LLM:** `openai/gpt-oss-120b` on Groq, via langchain-groq ChatGroq
 - **Reranker:** Cohere `rerank-v3.5` (two-stage retrieval for better relevance)
 - **Vector DB:** Pinecone (serverless, cosine similarity, 1536-dim index), index `proust-index-v3`, namespaces `en` and `fr`
 
@@ -131,7 +133,7 @@ Queries that look like comparisons or several questions go to the agent instead 
 - `POST /api/explore_lost_time` - RAG retrieval, returns `{passages: [...], reply: "..."}`
 - `POST /api/reflect` - Introspective response, returns `{reply: "..."}`
 
-**Reading (no keys):** `GET /api/read/toc`, `/chapter`, `/passage_text`, `/locate`, `/paths`
+**Reading (no keys):** `GET /api/read/toc`, `/chapter`, `/search`, `/passage_text`, `/locate`, `/paths`
 
 **Health:**
 - `GET /health` - Health check with Pinecone/LLM status
@@ -153,7 +155,7 @@ PINECONE_API_KEY      # For search and answers - Pinecone API key
 GROQ_API_KEY          # For search and answers - Groq API key (https://console.groq.com/)
 COHERE_API_KEY        # For search and answers - Cohere API key (https://dashboard.cohere.com/)
 PINECONE_INDEX_NAME   # Default: "proust-index-v3"
-LLM_MODEL_NAME        # Default: "llama-3.3-70b-versatile"
+LLM_MODEL_NAME        # Default: "openai/gpt-oss-120b"
 RETRIEVAL_K           # Default: 5 (final passages returned)
 RETRIEVAL_CANDIDATES  # Default: 20 (candidates fetched before reranking)
 ```

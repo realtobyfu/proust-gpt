@@ -37,7 +37,7 @@ CANDIDATES = EVALS / "gold_candidates.json"
 HANDWRITTEN = EVALS / "handwritten.json"
 GOLD = EVALS / "gold.json"
 
-TRIAGE_MODEL = "llama-3.3-70b-versatile"
+TRIAGE_MODEL = "openai/gpt-oss-120b"
 
 TRIAGE_SYSTEM = (
     "You audit evaluation questions for a passage-retrieval benchmark. "
@@ -55,7 +55,13 @@ TRIAGE_SYSTEM = (
 
 
 def _triage_llm(model: str) -> ChatGroq:
-    return ChatGroq(model=model, api_key=config.GROQ_API_KEY, temperature=0.0, max_tokens=160)
+    return ChatGroq(
+        model=model,
+        api_key=config.GROQ_API_KEY,
+        temperature=0.0,
+        max_tokens=1000,  # includes the model's reasoning
+        reasoning_effort=config.LLM_REASONING_EFFORT or None,
+    )
 
 
 def _parse_json(text: str) -> dict:

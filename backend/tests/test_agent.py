@@ -407,10 +407,10 @@ def test_parallel_tools_never_share_a_citation_number():
 # follows the instructions is not tested anywhere.
 
 @pytest.mark.parametrize("prompt, care", [
-    (A.REFLECT_AGENT_SYSTEM_PROMPT, A._REFLECT_CARE),
-    (A.REFLECT_AGENT_SYSTEM_PROMPT_FR, A._REFLECT_CARE_FR),
-    (A._REFLECT_DEGRADE, A._REFLECT_CARE),
-    (A._REFLECT_DEGRADE_FR, A._REFLECT_CARE_FR),
+    (A.REFLECT_AGENT_SYSTEM_PROMPT, A.REFLECT_CARE),
+    (A.REFLECT_AGENT_SYSTEM_PROMPT_FR, A.REFLECT_CARE_FR),
+    (A._REFLECT_DEGRADE, A.REFLECT_CARE),
+    (A._REFLECT_DEGRADE_FR, A.REFLECT_CARE_FR),
 ])
 def test_every_reflect_prompt_ends_with_the_care_instructions(prompt, care):
     assert prompt.endswith(care)

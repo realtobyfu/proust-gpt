@@ -224,7 +224,7 @@ answer, list the extras in `accepted_alternates` so either counts as a hit.
 The eval harness scores **retrieval only** and does not call the app's LLM.
 
 Separately: the app was configured for `moonshotai/kimi-k2-instruct`, which
-Groq has since **retired (404)**. `LLM_MODEL_NAME` is now
-`llama-3.3-70b-versatile` (in `backend/.env` and the `config.py` default);
-smoke-tested end-to-end on the RAG answer path. Gold generation uses the same
+Groq has since **retired (404)**, then for `llama-3.3-70b-versatile`, which Groq
+retired for free and developer keys on 2026-08-16. The default is now
+`openai/gpt-oss-120b`; it has not yet been run end to end with a live key. Gold generation uses the same
 model (override with `--model`).

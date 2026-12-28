@@ -40,7 +40,7 @@ def _mock_query_rag(query: str, lang: str = "en", history=None):
     }
 
 
-def _mock_query_reflect(message: str, lang: str = "en"):
+def _mock_query_reflect(message: str, lang: str = "en", history=None):
     return f"Mocked reflection for: {message}"
 
 
@@ -63,7 +63,7 @@ def _mock_stream_rag_response(query: str, lang: str = "en", history=None):
     yield {"type": "done", "done": True}
 
 
-def _mock_stream_reflect_response(message: str, lang: str = "en"):
+def _mock_stream_reflect_response(message: str, lang: str = "en", history=None):
     yield {"type": "token", "token": "Mocked "}
     yield {"type": "token", "token": "reflection."}
     yield {"type": "done", "done": True}

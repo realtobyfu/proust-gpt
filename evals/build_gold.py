@@ -53,7 +53,7 @@ DEFAULT_SEED = 13
 # Question generation is decoupled from the app's LLM config on purpose: it
 # only needs a capable instruct model, and the app's configured model may be
 # unavailable. Override with --model.
-QGEN_MODEL = "llama-3.3-70b-versatile"
+QGEN_MODEL = "openai/gpt-oss-120b"
 
 _STOPWORDS = set(
     "the a an and or but of to in on at for with from by as is was were be been being "
@@ -174,7 +174,8 @@ def make_llm(model: str = QGEN_MODEL) -> ChatGroq:
         model=model,
         api_key=config.GROQ_API_KEY,
         temperature=0.7,
-        max_tokens=120,
+        max_tokens=1000,  # includes the model's reasoning
+        reasoning_effort=config.LLM_REASONING_EFFORT or None,
     )
 
 

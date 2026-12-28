@@ -12,7 +12,9 @@ declare module 'virtual:demo-manifest' {
     volumes: {
       volume: number;
       name: string;
-      chapters: { name: string; count: number; first: number; last: number; en: string; fr: string }[];
+      /** The English is left out of the demo: see FRENCH_ONLY in demo-data.mjs. */
+      frenchOnly: boolean;
+      chapters: { name: string; count: number; first: number; last: number; en?: string; fr: string }[];
     }[];
     paths: {
       id: string;

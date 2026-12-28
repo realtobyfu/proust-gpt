@@ -26,6 +26,8 @@ export interface ChapterPage {
   volume_name: string;
   chapter_name: string;
   chapter_name_en?: string;
+  /** The English of this volume is not offered here; `text` is the French. */
+  french_only?: boolean;
   prev_chapter: ChapterNav | null;
   next_chapter: ChapterNav | null;
 }

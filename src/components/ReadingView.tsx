@@ -336,9 +336,14 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
   const shownPlaceRef = useRef('');
   const keepPassageRef = useRef<number | null>(null);
 
-  const bilingual = shown?.bilingual ?? bilingualPreferred;
-  const shownLanguage = shown?.lang ?? textLanguage;
-  const passages = useMemo(() => shown?.page.passages ?? [], [shown]);
+  const frenchOnly = shown?.page.french_only ?? false;
+  const bilingual = !frenchOnly && (shown?.bilingual ?? bilingualPreferred);
+  const shownLanguage = frenchOnly ? 'fr' : shown?.lang ?? textLanguage;
+  // A few rows have text in one language only: skip those with nothing to show.
+  const passages = useMemo(
+    () => (shown?.page.passages ?? []).filter(p => p.text.trim() || (shown?.bilingual && p.text_fr)),
+    [shown],
+  );
   const prevChapter = shown?.page.prev_chapter ?? null;
   const nextChapter = shown?.page.next_chapter ?? null;
   const totalPages = Math.max(1, Math.ceil((shown?.page.total_in_chapter ?? 0) / PASSAGES_PER_PAGE));
@@ -576,6 +581,8 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
             <ChapterTitle>{chapterName}</ChapterTitle>
           )
         )}
+
+        {frenchOnly && (page === 0 || textLanguage !== 'fr' || bilingualPreferred) && <UnavailableNote>{t('readPage.frenchOnly')}</UnavailableNote>}
 
         {mergedPassages.map((group, gi) => {
           const mergedText = group.map(p => p.text.trim()).join(' ');

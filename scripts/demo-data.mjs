@@ -19,10 +19,17 @@ export const PASSAGES_PER_PAGE = 20;
 
 const VIRTUAL_ID = 'virtual:demo-manifest';
 
+/**
+ * Volumes whose English is left out of the public demo. Stephen Hudson's translation
+ * of the last volume was published in 1931, so its US copyright runs through 2026.
+ * From 1 January 2027: empty this list, run `npm run build:demo` and commit demo/.
+ */
+export const FRENCH_ONLY = [7];
+
 /** Line breaks inside a passage come from the source files, not from Proust. */
 const tidy = text => (text || '').replace(/\s+/g, ' ').trim();
 
-export function buildDemoData(corpus, pathDefinitions) {
+export function buildDemoData(corpus, pathDefinitions, frenchOnly = FRENCH_ONLY) {
   /** @type {Map<string, Uint8Array>} */
   const files = new Map();
   const volumes = [];
@@ -34,6 +41,9 @@ export function buildDemoData(corpus, pathDefinitions) {
       throw new Error(`Passage indices must increase: ${p.index} follows ${previousIndex}`);
     }
     previousIndex = p.index;
+
+    // Blank in both languages: the number is kept in the corpus, but there is nothing to read.
+    if (!tidy(p.text) && !tidy(p.text_fr)) continue;
 
     let volume = volumes.find(v => v.volume === p.volume);
     if (!volume) volumes.push(volume = { volume: p.volume, name: p.book, chapters: [] });
@@ -51,11 +61,10 @@ export function buildDemoData(corpus, pathDefinitions) {
   }
 
   const addFile = (name, lang, passages) => {
-    const body = gzipSync(
-      JSON.stringify({ index: passages.map(p => p.index), text: passages.map(p => p[lang]) }),
-      { level: 9 },
-    );
-    const hash = createHash('sha256').update(body).digest('hex').slice(0, 8);
+    const json = JSON.stringify({ index: passages.map(p => p.index), text: passages.map(p => p[lang]) });
+    // Hash the text, not the gzipped bytes: those differ between versions of Node.
+    const hash = createHash('sha256').update(json).digest('hex').slice(0, 8);
+    const body = gzipSync(json, { level: 9 });
     // Not named .gz: some servers would then decompress it for the browser and
     // others would not. The page always does it itself.
     const path = `data/${name}-${lang}-${hash}.bin`;
@@ -64,17 +73,18 @@ export function buildDemoData(corpus, pathDefinitions) {
   };
 
   const manifest = {
-    totalPassages: corpus.length,
-    withoutFrench: located.filter(p => !p.fr).length,
+    totalPassages: located.length,
+    withoutFrench: located.filter(p => p.en && !p.fr).length,
     volumes: volumes.map(v => ({
       volume: v.volume,
       name: v.name,
+      frenchOnly: frenchOnly.includes(v.volume),
       chapters: v.chapters.map((c, i) => ({
         name: c.name,
         count: c.passages.length,
         first: c.passages[0].index,
         last: c.passages[c.passages.length - 1].index,
-        en: addFile(`v${v.volume}c${i + 1}`, 'en', c.passages),
+        ...(!frenchOnly.includes(v.volume) && { en: addFile(`v${v.volume}c${i + 1}`, 'en', c.passages) }),
         fr: addFile(`v${v.volume}c${i + 1}`, 'fr', c.passages),
       })),
     })),
