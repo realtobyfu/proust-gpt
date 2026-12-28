@@ -26,7 +26,14 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from config import config
-from corpus import get_table_of_contents, get_chapter_passages, get_passage_text, locate_passage
+import lexical
+from corpus import (
+    get_table_of_contents,
+    get_chapter_passages,
+    get_passage_text,
+    get_total_passages,
+    locate_passage,
+)
 from retrieval import (
     query_rag,
     query_reflect,
@@ -35,7 +42,16 @@ from retrieval import (
     check_pinecone_connection,
     retrieve_passages,
     initialize_clients,
+    collect_explore,
+    is_model_unavailable,
+    model_failed_recently,
+    note_model_failure,
+    reflect_unavailable_message,
+    stream_passages_only,
+    with_passage_fallback,
+    with_reflect_error,
 )
+from text_utils import clean_passage_text
 from agent import stream_agent_response, query_agent, needs_agent, route_query, stream_reflect_agent_response, query_reflect_agent
 
 
@@ -72,6 +88,10 @@ class ExploreResponse(BaseModel):
     passages: list[PassageItem] = []
     reply: str = ""
     error: Optional[str] = None
+    # False when no model wrote `reply`; it then holds a plain notice.
+    generated: bool = True
+    # "vector" for the hosted search, "lexical" for local keyword search.
+    retrieval: Literal["vector", "lexical"] = "vector"
 
 
 class ReflectResponse(BaseModel):
@@ -79,10 +99,20 @@ class ReflectResponse(BaseModel):
     passages: list[PassageItem] = []
 
 
+class SearchResponse(BaseModel):
+    query: str
+    lang: str
+    passages: list[PassageItem] = []
+
+
 class HealthResponse(BaseModel):
+    # "healthy" when every feature should work, otherwise "degraded".
     status: str
+    features: dict[str, str]
+    corpus_passages: int
     pinecone: dict
     llm_configured: bool
+    llm_failed_recently: bool
     config_valid: bool
     missing_config: list[str]
 
@@ -290,26 +320,51 @@ async def async_sse_generator(sync_gen_func, *args, summary: Optional[dict] = No
 
 @app.get("/health", response_model=HealthResponse)
 async def health_check():
-    """Health check endpoint."""
-    pinecone_status = await asyncio.to_thread(check_pinecone_connection)
+    """What works right now. Always 200 while the server can serve the book.
 
-    health = {
-        "status": "healthy",
+    `features` is the part to read:
+      - read:    "available" whenever the corpus is loaded
+      - explore: "answers", or "passages_only" when no answer can be written
+      - search:  "vector", or "lexical" when the hosted index cannot be used
+      - reflect: "available" or "unavailable"
+
+    The index is contacted. The language model is not, because that costs quota:
+    its state comes from whether a key is set and whether a request failed in
+    the last few minutes. Cohere is judged by its key alone.
+    """
+    pinecone_status = await asyncio.to_thread(check_pinecone_connection)
+    llm_ok = bool(config.GROQ_API_KEY) and not model_failed_recently()
+    vector_ok = config.vector_search_configured() and bool(pinecone_status.get("connected"))
+
+    return {
+        "status": "healthy" if llm_ok and vector_ok else "degraded",
+        "features": {
+            "read": "available",
+            "explore": "answers" if llm_ok else "passages_only",
+            "search": "vector" if vector_ok else "lexical",
+            "reflect": "available" if llm_ok else "unavailable",
+        },
+        "corpus_passages": get_total_passages(),
         "pinecone": pinecone_status,
         "llm_configured": bool(config.GROQ_API_KEY),
+        "llm_failed_recently": model_failed_recently(),
         "config_valid": config.is_valid(),
         "missing_config": config.validate(),
     }
-
-    if not config.is_valid() or not pinecone_status.get("connected"):
-        health["status"] = "degraded"
-
-    return health
 
 
 # =============================================================================
 # Streaming Endpoints (SSE)
 # =============================================================================
+
+
+def _route_explore(query: str, history: Optional[list[dict]]) -> tuple[bool, str]:
+    """Pick the agent or the fast path. The agent's passage search needs the
+    hosted index; the fast path can fall back to keyword search, so without the
+    index it is the better choice."""
+    if not config.vector_search_configured():
+        return False, "no_vector_search"
+    return route_query(query, history)
 
 
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
@@ -328,7 +383,14 @@ async def explore_lost_time_stream(request: Request, body: QueryRequest):
         {"type": "status", "status": "..."}   - Agent status updates
         {"type": "token", "token": "..."}     - Individual tokens
         {"type": "sources", "passages": [...]} - Source passages
+        {"type": "metadata", ...}              - Only when something is degraded:
+            "retrieval": "lexical"  passages came from local keyword search
+            "generated": false      no model wrote an answer
         {"type": "done", "done": true}         - Stream complete
+
+    When "generated" is false, one token follows it carrying a plain notice and
+    "notice": true. It is a token so that clients which treat a stream without
+    tokens as a dropped connection still show the passages.
     """
     query = body.query or body.message or ""
 
@@ -340,7 +402,7 @@ async def explore_lost_time_stream(request: Request, body: QueryRequest):
 
     lang = body.lang
     history = [m.model_dump() for m in body.history] if body.history else None
-    chose_agent, matched_rule = route_query(query, history)
+    chose_agent, matched_rule = _route_explore(query, history)
     summary = {
         "request_id": _new_request_id(),
         "route": "explore",
@@ -350,10 +412,14 @@ async def explore_lost_time_stream(request: Request, body: QueryRequest):
         "query_len": len(query),
     }
 
-    if chose_agent:
-        gen = async_sse_generator(stream_agent_response, query, history, lang, summary=summary)
-    else:
-        gen = async_sse_generator(stream_rag_response, query, lang, history, summary=summary)
+    def explore_events():
+        if chose_agent:
+            answer = stream_agent_response(query, history, lang)
+        else:
+            answer = stream_rag_response(query, lang, history)
+        return with_passage_fallback(answer, query, lang)
+
+    gen = async_sse_generator(explore_events, summary=summary)
 
     return StreamingResponse(gen, media_type="text/event-stream", headers=_SSE_HEADERS)
 
@@ -372,6 +438,8 @@ async def reflect_stream(request: Request, body: QueryRequest):
         {"type": "token", "token": "..."}      - Individual tokens
         {"type": "sources", "passages": [...]} - Source passages (when agent finds relevant text)
         {"type": "done", "done": true}         - Stream complete
+        {"type": "error", "error": "...", "code": "model_unavailable"}
+                                               - No language model; nothing is written
     """
     message = body.message or ""
 
@@ -391,10 +459,14 @@ async def reflect_stream(request: Request, body: QueryRequest):
         "query_len": len(message),
     }
 
-    if config.REFLECT_AGENT_ENABLED:
-        gen = async_sse_generator(stream_reflect_agent_response, message, history, lang, summary=summary)
-    else:
-        gen = async_sse_generator(stream_reflect_response, message, lang, summary=summary)
+    def reflect_events():
+        if config.REFLECT_AGENT_ENABLED:
+            reflection = stream_reflect_agent_response(message, history, lang)
+        else:
+            reflection = stream_reflect_response(message, lang)
+        return with_reflect_error(reflection, lang)
+
+    gen = async_sse_generator(reflect_events, summary=summary)
 
     return StreamingResponse(gen, media_type="text/event-stream", headers=_SSE_HEADERS)
 
@@ -407,7 +479,10 @@ async def reflect_stream(request: Request, body: QueryRequest):
 @app.post("/api/explore_lost_time", response_model=ExploreResponse)
 @limiter.limit(config.CHAT_RATE_LIMIT)
 async def explore_lost_time(request: Request, body: QueryRequest):
-    """Non-streaming RAG endpoint for passage retrieval."""
+    """Non-streaming RAG endpoint for passage retrieval.
+
+    If no answer can be written, returns passages with "generated": false and a
+    plain notice in "reply"."""
     query = body.query or body.message or ""
 
     if not query:
@@ -416,7 +491,7 @@ async def explore_lost_time(request: Request, body: QueryRequest):
     lang = body.lang
     history = [m.model_dump() for m in body.history] if body.history else None
     request_id = _new_request_id()
-    chose_agent, matched_rule = route_query(query, history)
+    chose_agent, matched_rule = _route_explore(query, history)
     started = time.monotonic()
 
     try:
@@ -424,13 +499,29 @@ async def explore_lost_time(request: Request, body: QueryRequest):
             result = await asyncio.to_thread(query_agent, query, history, lang)
         else:
             result = await asyncio.to_thread(query_rag, query, lang, history)
+    except Exception as e:  # noqa: BLE001 — real passages are more use than an error
+        req_logger.warning("no written answer request_id=%s: %s: %s", request_id, type(e).__name__, e)
+        note_model_failure(e)
+        result = None
+
+    try:
+        if result is None:
+            result = await asyncio.to_thread(
+                lambda: collect_explore(stream_passages_only(query, lang))
+            )
+        generated = result.get("generated", True)
+        retrieval = result.get("retrieval", "vector")
         req_logger.info("request %s", json.dumps({
             "request_id": request_id, "route": "explore", "streaming": False,
             "chose_agent": chose_agent, "matched_rule": matched_rule, "lang": lang,
             "total_ms": round((time.monotonic() - started) * 1000),
             "reply_len": len(result.get("reply", "")),
+            "generated": generated, "retrieval": retrieval,
         }))
-        return {"passages": result["passages"], "reply": result.get("reply", "")}
+        return {
+            "passages": result["passages"], "reply": result.get("reply", ""),
+            "generated": generated, "retrieval": retrieval,
+        }
     except Exception:  # noqa: BLE001 — log details, return generic 5xx (B4/B6)
         req_logger.exception("explore failed request_id=%s", request_id)
         return JSONResponse(
@@ -443,7 +534,7 @@ async def explore_lost_time(request: Request, body: QueryRequest):
 @app.post("/api/reflect")
 @limiter.limit(config.CHAT_RATE_LIMIT)
 async def reflect_on_day(request: Request, body: QueryRequest):
-    """Non-streaming reflection endpoint."""
+    """Non-streaming reflection endpoint. 503 when no language model is available."""
     message = body.message or ""
 
     if not message:
@@ -459,7 +550,16 @@ async def reflect_on_day(request: Request, body: QueryRequest):
             return {"reply": result["reply"], "passages": result.get("passages", [])}
         reply = await asyncio.to_thread(query_reflect, message, lang)
         return {"reply": reply}
-    except Exception:  # noqa: BLE001 — log details, return generic 5xx (B4/B6)
+    except Exception as e:  # noqa: BLE001 — log details, return generic 5xx (B4/B6)
+        note_model_failure(e)
+        if is_model_unavailable(e):
+            req_logger.warning("reflect unavailable request_id=%s: %s", request_id, type(e).__name__)
+            # Also in "reply": existing clients show that field and ignore the status.
+            notice = reflect_unavailable_message(lang)
+            return JSONResponse(
+                status_code=503,
+                content={"reply": notice, "error": notice, "code": "model_unavailable"},
+            )
         req_logger.exception("reflect failed request_id=%s", request_id)
         return JSONResponse(
             status_code=500,
@@ -552,6 +652,35 @@ async def read_passage_text(
         return {"error": "Passage not found"}
     response.headers["Cache-Control"] = _READ_CACHE_CONTROL
     return result
+
+
+@app.get("/api/read/search", response_model=SearchResponse)
+@limiter.limit(config.READ_RATE_LIMIT)
+def read_search(
+    request: Request,
+    response: Response,
+    q: str = Query(..., min_length=1, max_length=config.MAX_QUERY_CHARS,
+                   description="Words to look for, in the language given by lang"),
+    lang: Literal["en", "fr"] = Query("en", description="Text to search: en or fr"),
+    volume: Optional[int] = Query(None, ge=1, le=7, description="Only this volume"),
+    limit: int = Query(10, ge=1, le=50, description="Number of passages"),
+):
+    """Find passages by the words in them, best match first. Needs no API keys.
+
+    This matches words, not meanings, and ignores accents and most word endings.
+    Each passage has its English and French text; open it in the reader with
+    /api/read/locate?index=...
+    """
+    passages = [
+        {
+            **{k: p.get(k) for k in ("book", "chapter", "volume", "index")},
+            "text": clean_passage_text(p.get("text", "")),
+            "text_fr": p.get("text_fr") or "",
+        }
+        for p in lexical.search(q, lang=lang, limit=limit, volume=volume)
+    ]
+    response.headers["Cache-Control"] = _READ_CACHE_CONTROL
+    return {"query": q, "lang": lang, "passages": passages}
 
 
 # =============================================================================

@@ -2,13 +2,18 @@
 LangChain orchestration for ProustGPT.
 Provides embeddings (Cohere), LLM (Groq), reranking (Cohere),
 vector store (Pinecone SDK), and RAG retrieval + streaming.
+
+When a key is missing or a provider fails, Explore falls back to keyword search
+over the local corpus (lexical.py) and says that no answer was written.
 """
+import logging
 import re
 import threading
 import time
 from collections import OrderedDict
-from typing import Generator, Optional
+from typing import Callable, Generator, Optional
 
+from groq import APIError as GroqAPIError
 from langchain_cohere import CohereEmbeddings, CohereRerank
 from langchain_groq import ChatGroq
 from langchain_core.documents import Document
@@ -25,8 +30,26 @@ except ImportError:
             return args[0]
         return decorator
 
+import lexical
 from config import config
+from corpus import get_passage_text
 from text_utils import clean_passage_text
+
+logger = logging.getLogger("proust.retrieval")
+
+
+class ModelNotConfigured(ValueError):
+    """Raised when the language model is needed but has no API key."""
+
+
+class SearchNotConfigured(ValueError):
+    """Raised when the hosted passage search is missing an API key."""
+
+
+def is_model_unavailable(exc: BaseException) -> bool:
+    """True when the language model has no key or its provider failed, as
+    opposed to a fault in our own code."""
+    return isinstance(exc, (ModelNotConfigured, GroqAPIError))
 
 
 # ── SSE preview truncation ────────────────────────────────────────────────────
@@ -74,7 +97,7 @@ def get_llm() -> ChatGroq:
     global _llm
     if _llm is None:
         if not config.GROQ_API_KEY:
-            raise ValueError("GROQ_API_KEY not configured")
+            raise ModelNotConfigured("GROQ_API_KEY not configured")
         _llm = ChatGroq(
             model=config.LLM_MODEL_NAME,
             api_key=config.GROQ_API_KEY,
@@ -92,7 +115,7 @@ def get_agent_llm() -> ChatGroq:
     global _agent_llm
     if _agent_llm is None:
         if not config.GROQ_API_KEY:
-            raise ValueError("GROQ_API_KEY not configured")
+            raise ModelNotConfigured("GROQ_API_KEY not configured")
         _agent_llm = ChatGroq(
             model=config.LLM_MODEL_NAME,
             api_key=config.GROQ_API_KEY,
@@ -411,7 +434,11 @@ def _fetch_adjacent_passages(indices: set[int], lang: str = "en") -> dict[int, s
 
 
 @traceable(name="stitch_context")
-def _stitch_context(docs: list[Document], lang: str = "en") -> list[Document]:
+def _stitch_context(
+    docs: list[Document],
+    lang: str = "en",
+    fetch: Optional[Callable[..., dict[int, str]]] = None,
+) -> list[Document]:
     needed: set[int] = set()
     for doc in docs:
         idx = doc.metadata.get("index")
@@ -422,7 +449,7 @@ def _stitch_context(docs: list[Document], lang: str = "en") -> list[Document]:
         if _ends_mid_sentence(doc.page_content):
             needed.add(idx + 1)
 
-    adjacent = _fetch_adjacent_passages(needed, lang=lang)
+    adjacent = (fetch or _fetch_adjacent_passages)(needed, lang=lang)
 
     stitched = []
     for doc in docs:
@@ -475,12 +502,155 @@ def retrieve_passages(query: str, lang: str = "en") -> list[Document]:
         # Return copies so downstream mutation can't corrupt the cache.
         return [Document(page_content=d.page_content, metadata=dict(d.metadata)) for d in cached]
 
+    if not config.vector_search_configured():
+        raise SearchNotConfigured("PINECONE_API_KEY and COHERE_API_KEY are both required")
+
     candidates = _pinecone_query(query, top_k=config.RETRIEVAL_CANDIDATES, lang=lang)
     reranker = get_reranker()
     reranked = list(reranker.compress_documents(candidates, query))
     stitched = _stitch_context(reranked, lang=lang)
     _retrieval_cache.set(cache_key, stitched)
     return stitched
+
+
+# ── Local fallback (no API keys needed) ───────────────────────────────────────
+
+def _local_adjacent_passages(indices: set[int], lang: str = "en") -> dict[int, str]:
+    found = {i: get_passage_text(i, lang=lang) for i in indices}
+    return {i: p["text"] for i, p in found.items() if p}
+
+
+def retrieve_passages_locally(query: str, lang: str = "en", limit: Optional[int] = None) -> list[Document]:
+    """Keyword search over the local corpus, in the shape retrieve_passages returns."""
+    docs = []
+    for p in lexical.search(query, lang=lang, limit=limit or config.RERANK_TOP_N):
+        text, text_fr = p.get("text", ""), p.get("text_fr") or ""
+        docs.append(Document(
+            page_content=text_fr if lang == "fr" else text,
+            metadata={
+                **{k: p.get(k) for k in ("book", "chapter", "volume", "index")},
+                "_text_en": text,
+                "_text_fr": text_fr,
+            },
+        ))
+    return _stitch_context(docs, lang=lang, fetch=_local_adjacent_passages)
+
+
+def retrieve_with_fallback(query: str, lang: str = "en") -> tuple[list[Document], str]:
+    """Return (documents, source), where source is "vector" for the hosted
+    search or "lexical" when that could not be used."""
+    try:
+        return retrieve_passages(query, lang=lang), "vector"
+    except SearchNotConfigured:
+        pass
+    except Exception as e:  # noqa: BLE001 — any provider failure has the same remedy
+        logger.warning("Hosted search failed, using local keyword search: %s", e)
+    return retrieve_passages_locally(query, lang=lang), "lexical"
+
+
+_NO_ANSWER_NOTICE = {
+    "en": "No written answer was generated, because the language model is unavailable. "
+          "These passages from the book were found by searching for your question.",
+    "fr": "Aucune réponse n\u2019a été rédigée, car le modèle de langage est indisponible. "
+          "Ces passages du livre ont été trouvés en cherchant votre question.",
+}
+_NO_PASSAGES_NOTICE = {
+    "en": "No answer was generated, because no passage in the book matched those words. "
+          "Try a character, a place, or a phrase you remember.",
+    "fr": "Aucune réponse n\u2019a été rédigée, car aucun passage du livre ne correspond à ces mots. "
+          "Essayez un personnage, un lieu ou une phrase dont vous vous souvenez.",
+}
+_REFLECT_UNAVAILABLE = {
+    "en": "Reflect needs a language model, and it is unavailable right now. "
+          "You can still read and search the book.",
+    "fr": "Le mode « Réfléchir » a besoin d\u2019un modèle de langage, indisponible pour le moment. "
+          "Vous pouvez toujours lire le livre et y faire des recherches.",
+}
+
+
+def reflect_unavailable_message(lang: str = "en") -> str:
+    return _REFLECT_UNAVAILABLE.get(lang, _REFLECT_UNAVAILABLE["en"])
+
+
+def _no_answer_events(lang: str, source: str, passage_count: int) -> Generator[dict, None, None]:
+    """End a stream that has no written answer: a flag, a plain notice, done.
+
+    The notice is sent as a token because clients treat a stream with no tokens
+    as a dropped connection, and discard its passages."""
+    notices = _NO_ANSWER_NOTICE if passage_count else _NO_PASSAGES_NOTICE
+    yield {
+        "type": "metadata", "generated": False, "retrieval": source,
+        "passage_count": passage_count,
+    }
+    yield {"type": "token", "token": notices.get(lang, notices["en"]), "notice": True}
+    yield {"type": "done", "done": True}
+
+
+def stream_passages_only(query: str, lang: str = "en") -> Generator[dict, None, None]:
+    """Answer an Explore question with passages and a notice, without a model."""
+    docs, source = retrieve_with_fallback(query, lang)
+    for p in _format_passages(docs, lang=lang):
+        yield {"type": "sources", "passages": [_preview_passage(p)]}
+    yield from _no_answer_events(lang, source, len(docs))
+
+
+def with_passage_fallback(
+    events: Generator[dict, None, None], query: str, lang: str = "en",
+) -> Generator[dict, None, None]:
+    """Pass an Explore event stream through; if it fails before any answer text,
+    finish with passages and a notice instead of an error.
+
+    A failure part-way through an answer is re-raised: a half-written answer
+    followed by "no answer was generated" would be false."""
+    source, passage_count, answering = "vector", 0, False
+    try:
+        for event in events:
+            if event["type"] == "token":
+                answering = True
+            elif event["type"] == "sources":
+                passage_count += len(event["passages"])
+            elif event["type"] == "metadata":
+                source = event.get("retrieval", source)
+            yield event
+        return
+    except Exception as e:  # noqa: BLE001 — real passages are more use than an error
+        note_model_failure(e)
+        if answering:
+            raise
+        logger.warning("No written answer: %s: %s", type(e).__name__, e)
+
+    if passage_count:
+        yield from _no_answer_events(lang, source, passage_count)
+    else:
+        yield from stream_passages_only(query, lang)
+
+
+def with_reflect_error(
+    events: Generator[dict, None, None], lang: str = "en",
+) -> Generator[dict, None, None]:
+    """Pass a Reflect stream through, turning a missing or failed model into an
+    error that says so. There is no fallback: nothing here may write in its place."""
+    try:
+        yield from events
+    except Exception as e:  # noqa: BLE001 — re-raised unless the model is the cause
+        note_model_failure(e)
+        if not is_model_unavailable(e):
+            raise
+        logger.warning("Reflect unavailable: %s: %s", type(e).__name__, e)
+        yield {"type": "error", "error": reflect_unavailable_message(lang), "code": "model_unavailable"}
+
+
+def collect_explore(events: Generator[dict, None, None]) -> dict:
+    """Gather an Explore stream into the non-streaming response shape."""
+    result: dict = {"reply": "", "passages": [], "generated": True, "retrieval": "vector"}
+    for event in events:
+        if event["type"] == "token":
+            result["reply"] += event["token"]
+        elif event["type"] == "sources":
+            result["passages"].extend(event["passages"])
+        elif event["type"] == "metadata":
+            result.update({k: event[k] for k in ("generated", "retrieval") if k in event})
+    return result
 
 
 # ── Repetition detection ─────────────────────────────────────────────────────
@@ -514,10 +684,18 @@ def stream_rag_response(
     Yields:
         - {"type": "token", "token": "..."} for each token/chunk
         - {"type": "sources", "passages": [...]} for retrieved passages
+        - {"type": "metadata", "retrieval": "lexical"} when the hosted search
+          could not be used and passages came from local keyword search
         - {"type": "done", "done": True} when complete
     """
     search_query = _condense_query(query, history)
-    docs = retrieve_passages(search_query, lang=lang)
+    docs, source = retrieve_with_fallback(search_query, lang=lang)
+    if not docs:
+        # Nothing to ground an answer in, so do not ask the model for one.
+        yield from _no_answer_events(lang, source, 0)
+        return
+    if source != "vector":
+        yield {"type": "metadata", "retrieval": source, "passage_count": len(docs)}
     passages = _format_passages(docs, lang=lang)
 
     # Send sources as individual events with truncated text (A6) so each stays
@@ -545,6 +723,7 @@ def stream_rag_response(
     accumulated = ""
     for chunk in llm.stream(messages):
         if chunk.content:
+            clear_model_failure()
             accumulated += chunk.content
             yield {"type": "token", "token": chunk.content}
             if _detect_repetition(accumulated):
@@ -558,21 +737,9 @@ def query_rag(query: str, lang: str = "en", history: Optional[list[dict]] = None
     Execute a RAG query (non-streaming).
 
     Returns:
-        Dictionary with 'reply' and 'passages' keys.
+        Dictionary with 'reply', 'passages', 'generated' and 'retrieval' keys.
     """
-    reply_parts = []
-    passages = []
-
-    for event in stream_rag_response(query, lang=lang, history=history):
-        if event["type"] == "token":
-            reply_parts.append(event["token"])
-        elif event["type"] == "sources":
-            passages.extend(event["passages"])
-
-    return {
-        "reply": "".join(reply_parts),
-        "passages": passages,
-    }
+    return collect_explore(stream_rag_response(query, lang=lang, history=history))
 
 
 def stream_reflect_response(message: str, lang: str = "en") -> Generator[dict, None, None]:
@@ -592,6 +759,7 @@ def stream_reflect_response(message: str, lang: str = "en") -> Generator[dict, N
     accumulated = ""
     for chunk in llm.stream(messages):
         if chunk.content:
+            clear_model_failure()
             accumulated += chunk.content
             yield {"type": "token", "token": chunk.content}
             if _detect_repetition(accumulated):
@@ -609,6 +777,31 @@ def query_reflect(message: str, lang: str = "en") -> str:
     ]
     response = llm.invoke(messages)
     return response.content
+
+
+# When the model last failed. A key being set says nothing about whether the
+# provider answers, and checking on every health poll would spend quota, so
+# /health reports what real requests ran into.
+_model_failed_at: Optional[float] = None
+
+
+def note_model_failure(exc: BaseException) -> None:
+    """Remember a provider failure. Other exceptions are ignored."""
+    global _model_failed_at
+    if isinstance(exc, GroqAPIError):
+        _model_failed_at = time.monotonic()
+
+
+def clear_model_failure() -> None:
+    global _model_failed_at
+    _model_failed_at = None
+
+
+def model_failed_recently() -> bool:
+    return (
+        _model_failed_at is not None
+        and time.monotonic() - _model_failed_at < config.HEALTH_STATS_TTL
+    )
 
 
 _health_cache: dict = {"ts": 0.0, "value": None}
@@ -639,6 +832,8 @@ def check_pinecone_connection() -> dict:
 
 
 def _check_pinecone_connection_uncached() -> dict:
+    if not config.PINECONE_API_KEY:
+        return {"connected": False, "error": "PINECONE_API_KEY not configured"}
     try:
         index = get_pinecone_index()
         stats = index.describe_index_stats()

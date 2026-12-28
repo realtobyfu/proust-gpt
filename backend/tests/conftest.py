@@ -154,8 +154,12 @@ def _mock_get_chapter_passages(volume, chapter, offset, limit, lang: str = "en")
 def client():
     """
     Create a FastAPI TestClient with all external services mocked.
+
+    Stands for a deployment whose hosted search is configured, so routing is
+    left to route_query. See keyless_client for one with no keys.
     """
     with (
+        patch("config.Config.vector_search_configured", return_value=True),
         patch("server.check_pinecone_connection", side_effect=_mock_check_pinecone_connection),
         patch("server.query_rag", side_effect=_mock_query_rag),
         patch("server.query_reflect", side_effect=_mock_query_reflect),
@@ -174,3 +178,23 @@ def client():
         from server import app
         with TestClient(app) as tc:
             yield tc
+
+
+@pytest.fixture()
+def keyless_client(monkeypatch):
+    """A TestClient with no API keys and nothing mocked: real corpus, real
+    keyword search, real endpoints. Any network call would be a bug."""
+    import retrieval
+    from config import config
+
+    for key in ("PINECONE_API_KEY", "COHERE_API_KEY", "GROQ_API_KEY"):
+        monkeypatch.setattr(config, key, "")
+    for client_name in ("_embeddings", "_llm", "_agent_llm", "_reranker", "_pinecone_client", "_pinecone_index"):
+        monkeypatch.setattr(retrieval, client_name, None)
+    monkeypatch.setattr(retrieval, "_model_failed_at", None)
+    monkeypatch.setitem(retrieval._health_cache, "value", None)
+    retrieval._retrieval_cache.clear()
+
+    from server import app
+    with TestClient(app) as tc:
+        yield tc

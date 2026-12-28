@@ -11,6 +11,7 @@ evals/results/<date>-<label>.json alongside the config that produced them, so
 Usage:
     python evals/run.py                          # full grid, all questions
     python evals/run.py --single                 # baseline config only
+    python evals/run.py --lexical                # keyword search only, no API keys
     python evals/run.py --split test             # held-out set only (final report)
     python evals/run.py --split dev              # tuning set only
     python evals/run.py --gold evals/gold.json --depth 10
@@ -28,6 +29,7 @@ from pathlib import Path
 
 import _bootstrap  # noqa: F401
 
+import lexical
 from config import config
 from metrics import QueryResult, aggregate, Aggregate
 from retrieval_adapter import ranked_indices, default_variants
@@ -98,9 +100,9 @@ def run_variant(gold: list[dict], variant: dict, lang: str, verbose: bool) -> Ag
 
 # ── Reporting ─────────────────────────────────────────────────────────────────
 
-def print_table(aggs: list[Aggregate]) -> None:
+def print_table(aggs: list[Aggregate], source: str) -> None:
     print("\n" + "=" * 78)
-    print("  ProustGPT Retrieval Eval  —  index:", config.PINECONE_INDEX_NAME)
+    print("  ProustGPT Retrieval Eval  —  index:", source)
     print("=" * 78)
     header = (
         f"{'config':<20} {'n':>4} {'R@1':>6} {'R@5':>6} {'R@10':>6} "
@@ -132,7 +134,30 @@ def git_commit() -> str | None:
         return None
 
 
-def write_results(aggs: list[Aggregate], gold_path: Path, split: str, depth: int, label: str) -> Path:
+def config_snapshot(variants: list[dict]) -> dict:
+    """Record only the settings the run used, so a keyless run does not look
+    as if it had touched the hosted index."""
+    snapshot: dict = {}
+    if any(v.get("mode") == "lexical" for v in variants):
+        snapshot["lexical"] = {
+            "corpus": "backend/parsed_clean_bilingual.json",
+            "k1": lexical.K1,
+            "b": lexical.B,
+            "neighbour_weight": lexical.NEIGHBOUR_WEIGHT,
+        }
+    if any(v.get("mode") != "lexical" for v in variants):
+        snapshot.update({
+            "index": config.PINECONE_INDEX_NAME,
+            "embed_model": config.COHERE_EMBED_MODEL,
+            "rerank_model": config.COHERE_RERANK_MODEL,
+            "retrieval_candidates": config.RETRIEVAL_CANDIDATES,
+        })
+    return snapshot
+
+
+def write_results(
+    aggs: list[Aggregate], variants: list[dict], gold_path: Path, split: str, depth: int, label: str,
+) -> Path:
     RESULTS_DIR.mkdir(exist_ok=True)
     stamp = date.today().isoformat()
     out = RESULTS_DIR / f"{stamp}-{label}.json"
@@ -142,12 +167,7 @@ def write_results(aggs: list[Aggregate], gold_path: Path, split: str, depth: int
         "gold_set": _rel(gold_path),
         "split": split,
         "depth": depth,
-        "config": {
-            "index": config.PINECONE_INDEX_NAME,
-            "embed_model": config.COHERE_EMBED_MODEL,
-            "rerank_model": config.COHERE_RERANK_MODEL,
-            "retrieval_candidates": config.RETRIEVAL_CANDIDATES,
-        },
+        "config": config_snapshot(variants),
         "variants": [a.as_dict() for a in aggs],
         "misses": {a.label: a.misses for a in aggs},
     }
@@ -164,6 +184,8 @@ def main() -> None:
     ap.add_argument("--depth", type=int, default=10, help="ranked depth (>= max k)")
     ap.add_argument("--lang", default="en", help="Pinecone namespace")
     ap.add_argument("--single", action="store_true", help="baseline config only")
+    ap.add_argument("--lexical", action="store_true",
+                    help="local keyword search only; needs no API keys")
     ap.add_argument("--variants", type=Path, default=None,
                     help="JSON file of custom variants (replaces the default grid); "
                          "each item may set index_name/embed_model for alt-index runs")
@@ -185,25 +207,29 @@ def main() -> None:
                 raise SystemExit(f"variant {v['label']!r} depth {v['depth']} < {max(KS)}")
     else:
         variants = default_variants(depth=args.depth)
-        if args.single:
+        if args.lexical:
+            variants = [v for v in variants if v["mode"] == "lexical"]
+        elif args.single:
             variants = [v for v in variants if "baseline" in v["label"]]
 
     print(f"Gold: {len(gold)} questions (split={args.split})  |  depth={args.depth}  |  variants={len(variants)}")
-    aggs = []
+    aggs, completed = [], []
     for v in variants:
         try:
             aggs.append(run_variant(gold, v, args.lang, args.verbose))
+            completed.append(v)
         except Exception as e:  # a bad index/model shouldn't kill the whole grid
             print(f"  ✗ variant {v['label']!r} failed: {type(e).__name__}: {e}")
 
     if not aggs:
         raise SystemExit("no variants produced results (all failed?)")
 
-    print_table(aggs)
+    local_only = all(v.get("mode") == "lexical" for v in completed)
+    print_table(aggs, "local corpus (BM25)" if local_only else config.PINECONE_INDEX_NAME)
 
     if not args.no_write:
         label = args.label or f"{args.split}-depth{args.depth}"
-        out = write_results(aggs, args.gold, args.split, args.depth, label)
+        out = write_results(aggs, completed, args.gold, args.split, args.depth, label)
         print(f"\nResults written to {_rel(out)}")
 
 

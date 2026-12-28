@@ -41,6 +41,49 @@ Findings, honestly:
 Reproduce: `python evals/run.py --split test` (and `--split dev`). Dated JSON in
 `results/`.
 
+Note: those runs reranked a pool of 30 candidates (recorded in the result files).
+The current default in `backend/config.py` is `RETRIEVAL_CANDIDATES = 20`, so a
+deployment that does not override it has not been measured by these numbers.
+
+## Keyword search, no API keys (2026-12-28)
+
+`backend/lexical.py` is a BM25 search over the local corpus. The app falls back
+to it when the hosted index cannot be used. It runs with no keys:
+
+```bash
+python evals/run.py --lexical --split dev
+```
+
+| split | n | R@1 | R@5 | R@10 | MRR |
+|-------|---|-----|-----|------|-----|
+| dev (tuned on) | 77 | 0.403 | 0.558 | 0.597 | 0.468 |
+| **test (held out, run once)** | 34 | 0.294 | **0.412** | 0.529 | 0.346 |
+
+**It is much weaker than the hosted search.** On the held-out questions the right
+passage is in the top five 41% of the time, against 76% recorded for vector-only
+and 82% for vector plus rerank. It is a fallback, not a replacement.
+
+- The hosted rows were recorded on 2026-07-13 and could not be rerun alongside
+  this one. The questions and gold passages are the same; the hosted index is
+  assumed, not checked, to hold the same text as the local corpus.
+- The questions were written to avoid the wording of the passage, which is the
+  hardest case for a search that matches words. A reader who remembers a name or
+  a phrase should do better, but that has not been measured.
+- Tuning covered term saturation, length normalisation, stemming on or off, and
+  how much a passage borrows from its neighbours. Stemming helped at nearly every
+  setting; the rest moved scores by a question or two, so the exact values
+  mean little.
+- Dev to test drops by 15 points at R@5, more than the hosted configs do.
+- **French is unmeasured.** The gold questions are in English.
+- No hybrid of keyword and vector search has been tried, so there is no claim
+  here that one would help.
+- Latency in the result files (about 2 ms) is local compute on one machine. It is
+  not comparable with the hosted figures, which include network calls.
+- The result files name the commit before the one that added this search, because
+  they were written just before it was committed.
+
+`backend/tests/test_lexical.py` keeps the dev scores from slipping in CI.
+
 ## Files
 
 | File | What it is |
@@ -89,6 +132,7 @@ python evals/review_gold.py --promote # -> evals/gold.json
 ```bash
 python evals/run.py                 # full variant grid, all questions
 python evals/run.py --single        # deployed baseline config only
+python evals/run.py --lexical       # keyword search only, no API keys
 python evals/run.py --split test    # held-out set — the number you report
 python evals/run.py --split dev     # tuning set — iterate here
 python evals/run.py -v              # per-question hit rank / MISS
@@ -100,8 +144,9 @@ model, rerank model, candidate pool).
 
 ### The variant grid
 
-The default grid runs against the current index with **no re-ingest**:
+The default grid runs with **no re-ingest**:
 
+- `lexical (bm25)` — keyword search over the local corpus, no keys
 - `vector-only` — pure Pinecone vector search
 - `rerank (baseline)` — vector pool → Cohere `rerank-v3.5` (mirrors production)
 - `rerank-pool50` — same, wider candidate pool

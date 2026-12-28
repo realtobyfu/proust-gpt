@@ -3,9 +3,10 @@ Retrieval adapter — turns a query into a ranked list of chunk ids.
 
 The harness scores rankings, so it only needs the *order* of chunk ids a
 retriever returns, not the stitched/formatted passages the app serves. This
-module exposes that ordering for two configurations that require no
-re-ingestion (so they run against the live index today):
+module exposes that ordering for three configurations that require no
+re-ingestion:
 
+  * "lexical" — BM25 keyword search over the local corpus. No API keys.
   * "vector"  — pure Pinecone vector search (embed-v4.0), top `depth`
   * "rerank"  — fetch `candidates` from Pinecone, then Cohere rerank-v3.5,
                 keep top `depth`
@@ -29,6 +30,7 @@ import _bootstrap  # noqa: F401  (path + .env side effects)
 
 from config import config
 from retrieval import _pinecone_query, get_pinecone_client
+import lexical
 from langchain_cohere import CohereRerank, CohereEmbeddings
 from langchain_core.documents import Document
 
@@ -118,7 +120,7 @@ def ranked_indices(
     Args:
         query:       the reader's question
         depth:       how many ranked ids to return (>= max k you score)
-        mode:        "vector" or "rerank"
+        mode:        "lexical", "vector" or "rerank"
         lang:        Pinecone namespace ("en" / "fr")
         candidates:  vector-search pool size before reranking
                      (defaults to config.RETRIEVAL_CANDIDATES; forced >= depth)
@@ -131,8 +133,13 @@ def ranked_indices(
     """
     pool = candidates or config.RETRIEVAL_CANDIDATES
 
+    if mode == "lexical":
+        lexical.search("", lang=lang)  # build the index outside the timed section
+
     start = time.perf_counter()
-    if mode == "vector":
+    if mode == "lexical":
+        ranked = [p["index"] for p in lexical.search(query, lang=lang, limit=depth)]
+    elif mode == "vector":
         docs = _vector_docs(query, depth, lang, index_name, embed_model)
         ranked = _indices(docs)
     elif mode == "rerank":
@@ -149,11 +156,12 @@ def ranked_indices(
 
 # ── Variant grid ──────────────────────────────────────────────────────────────
 # Each variant is a label + kwargs for ranked_indices(). The baseline mirrors
-# the deployed config (rerank over a 30-candidate pool). Everything here runs
-# against the current index with no re-ingest.
+# the deployed config (rerank over config.RETRIEVAL_CANDIDATES). Everything here
+# runs with no re-ingest, and the lexical variant runs with no keys either.
 
 def default_variants(depth: int = 10) -> list[dict]:
     return [
+        {"label": "lexical (bm25)", "mode": "lexical", "depth": depth},
         {"label": "vector-only", "mode": "vector", "depth": depth},
         {
             "label": "rerank (baseline)",
