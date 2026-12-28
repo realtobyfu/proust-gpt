@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import styled from 'styled-components';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useReadingProgress } from '../hooks/useReadingProgress';
@@ -243,8 +243,10 @@ interface ReadingViewProps {
   page: number;
   onNavigateToToc: () => void;
   /** Navigate to a chapter/page via react-router (I6). */
-  onNavigate: (volume: number, chapter: string, page?: number) => void;
+  onNavigate: (volume: number, chapter: string, page?: number, replace?: boolean) => void;
   highlightPassageIndex?: number;
+  /** Opened with both languages, whatever the reader's own setting is. */
+  showBoth?: boolean;
 }
 
 const UnavailableNote = styled.span`
@@ -315,14 +317,22 @@ const SecondaryPassageText = styled.p`
 /** The French was asked for and this passage has none. */
 const lacksFrench = (p: ReadPassage) => p.text_unavailable || p.text_fr === null || p.text_fr === '';
 
-const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavigateToToc, onNavigate, highlightPassageIndex }) => {
+const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavigateToToc, onNavigate, highlightPassageIndex, showBoth }) => {
   const { t } = useTranslation();
   const { textLanguage } = useLanguage();
   const navigate = useNavigate();
+  const { key: visit } = useLocation();
   const { setPageProgress } = useReadingProgress();
   const [bookmarks, setBookmarks] = useLocalStorage<Bookmark[]>('proust-bookmarks', []);
 
-  const [bilingualPreferred, setBilingual] = useLocalStorage<boolean>('proust-bilingual', false);
+  const [savedBilingual, saveBilingual] = useLocalStorage<boolean>('proust-bilingual', false);
+  // Until the reader touches the switch, a link that asked for both languages wins.
+  const [bothForNow, setBothForNow] = useState(showBoth ?? false);
+  const bilingualPreferred = bothForNow || savedBilingual;
+  const setBilingual = (on: boolean) => {
+    setBothForNow(false);
+    saveBilingual(on);
+  };
   // What is on screen. It stays there while another language loads, so the
   // reader's place on the page can be kept.
   const [shown, setShown] = useState<{ page: ChapterPage; bilingual: boolean; lang: string } | null>(null);
@@ -404,7 +414,7 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
   // Track reading progress — single atomic update per page load
   useEffect(() => {
     if (passages.length === 0) return;
-    setPageProgress(volume, chapter, passages[0].index, page, passages.map(p => p.index));
+    setPageProgress(volume, chapter, passages[0].index, page, shown!.page.passages.map(p => p.index));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passages]);
 
@@ -425,7 +435,7 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
       if (
         lacksFrench(prev) === lacksFrench(curr) &&
         prev.index + 1 === curr.index &&
-        !prevText.match(/[.!?]["'\u201D\u2019)]*\s*$/)
+        !prevText.match(/[.!?…][\s"'\u201D\u2019»)]*$/)
       ) {
         currentGroup.push(curr);
       } else {
@@ -462,7 +472,13 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
       clearTimeout(scrollTimer);
       clearTimeout(fadeTimer);
     };
-  }, [highlightOnPage, highlightPassageIndex]);
+  }, [highlightOnPage, highlightPassageIndex, visit]);
+
+  // An address with a page past the end of the chapter
+  useEffect(() => {
+    if (shown && page >= totalPages) onNavigate(volume, chapter, totalPages - 1, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, page, totalPages]);
 
   const progressPercent = () => {
     if (totalPages <= 1) return 100;
@@ -549,21 +565,21 @@ const ReadingView: React.FC<ReadingViewProps> = ({ volume, chapter, page, onNavi
           <ProgressFill $percent={progressPercent()} />
         </ProgressTrack>
         <ReadingBar>
-          <BilingualToggle
+          {frenchOnly ? <span>{t('readPage.frenchOnlyTag')}</span> : <BilingualToggle
             $active={bilingualPreferred}
             aria-pressed={bilingualPreferred}
             onClick={() => setBilingual(!bilingualPreferred)}
             title={bilingualPreferred ? t('readPage.bilingualHide') : t('readPage.bilingualShow')}
           >
             EN + FR
-          </BilingualToggle>
+          </BilingualToggle>}
           {totalPages > 1 && <span>{page + 1} / {totalPages}</span>}
         </ReadingBar>
       </ProgressBarContainer>
 
       <Container ref={containerRef} $wide={bilingual}>
         <HeaderRow>
-          <BackButton onClick={onNavigateToToc}>&larr;{!bilingual && ` ${t('readPage.contents')}`}</BackButton>
+          <BackButton onClick={onNavigateToToc} aria-label={t('readPage.contents')}>&larr;{!bilingual && ` ${t('readPage.contents')}`}</BackButton>
           <VolumeName>{shown.page.volume_name}</VolumeName>
           {totalPages > 1 && <PageInfo>{t('readPage.pageOf', { current: page + 1, total: totalPages })}</PageInfo>}
         </HeaderRow>

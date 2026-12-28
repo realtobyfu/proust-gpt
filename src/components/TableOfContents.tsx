@@ -113,6 +113,13 @@ interface TableOfContentsProps {
   onSelectChapter: (volume: number, chapter: string) => void;
 }
 
+const FrenchOnly = styled.span`
+  margin-left: 0.6rem;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 0.75rem;
+  color: #6e6459;
+`;
+
 const TableOfContents: React.FC<TableOfContentsProps> = ({ volumes, onSelectChapter }) => {
   const { t } = useTranslation();
   const [openVolumes, setOpenVolumes] = useState<Set<number>>(() => new Set([1]));
@@ -140,14 +147,16 @@ const TableOfContents: React.FC<TableOfContentsProps> = ({ volumes, onSelectChap
             <VolumeHeader onClick={() => toggleVolume(vol.volume)} aria-expanded={isOpen}>
               <Arrow $open={isOpen} aria-hidden="true">&#9654;</Arrow>
               <VolumeNumber>{t('common.vol')} {vol.volume}</VolumeNumber>
-              <VolumeTitle>{vol.volume_name}</VolumeTitle>
+              <VolumeTitle>
+                {vol.volume_name}
+                {vol.french_only && <FrenchOnly>{t('readPage.frenchOnlyTag')}</FrenchOnly>}
+              </VolumeTitle>
             </VolumeHeader>
 
             {isOpen && <ChapterList>
               {vol.chapters.map(ch => {
-                const progress = getChapterProgress(ch.first_index, ch.last_index);
-                const readCount = getChapterReadCount(ch.first_index, ch.last_index);
-                const totalCount = ch.last_index - ch.first_index + 1;
+                const progress = getChapterProgress(ch.first_index, ch.last_index, ch.passage_count);
+                const readCount = Math.min(ch.passage_count, getChapterReadCount(ch.first_index, ch.last_index));
                 return (
                   <ChapterRow
                     key={ch.name}
@@ -161,7 +170,7 @@ const TableOfContents: React.FC<TableOfContentsProps> = ({ volumes, onSelectChap
                           <ProgressBar>
                             <ProgressFill $percent={progress} />
                           </ProgressBar>
-                          <span>{readCount} / {totalCount}</span>
+                          <span>{readCount} / {ch.passage_count}</span>
                         </>
                       )}
                     </ChapterMeta>

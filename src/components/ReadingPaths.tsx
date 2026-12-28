@@ -291,7 +291,10 @@ const ReadingPaths: React.FC<ReadingPathsProps> = ({ onClose, onSelectStep }) =>
                         {step.title}
                       </ModuleTitle>
                       {step.description && <ModuleDesc>{step.description}</ModuleDesc>}
-                      <ModuleCta>{step.location ? t('landing.pathReadStep') : t('landing.pathStartStep')}</ModuleCta>
+                      <ModuleCta>
+                        {step.location ? t('landing.pathReadStep') : t('landing.pathStartStep')}
+                        {step.location?.french_only && ` · ${t('readPage.frenchOnlyTag')}`}
+                      </ModuleCta>
                     </ModuleItem>
                   ))}
                 </ModuleList>

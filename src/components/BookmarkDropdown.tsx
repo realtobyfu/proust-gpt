@@ -125,7 +125,9 @@ const BookmarkDropdown: React.FC<BookmarkDropdownProps> = ({ bookmarks, onNaviga
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      wrapperRef.current?.querySelector('button')?.focus();
     };
     document.addEventListener('mousedown', handleClick);
     document.addEventListener('keydown', handleKey);

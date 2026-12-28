@@ -12,6 +12,8 @@ const chapters = manifest.volumes.flatMap(v =>
   v.chapters.map(c => ({ ...c, volume: v.volume, volumeName: v.name, frenchOnly: v.frenchOnly })),
 );
 
+export const isFrenchOnly = (volume: number) => manifest.volumes.some(v => v.volume === volume && v.frenchOnly);
+
 const files = new Map<string, Promise<ChapterFile>>();
 
 function loadFile(path: string): Promise<ChapterFile> {
@@ -39,10 +41,13 @@ export const readApi: ReadApi = {
     passageIndex: madeleine.index,
   },
 
+  hasFrenchOnly: manifest.volumes.some(v => v.frenchOnly),
+
   getToc: async lang => manifest.volumes.map(v => ({
     volume: v.volume,
     volume_name: displayName(v.name, lang),
     chapter_count: v.chapters.length,
+    french_only: v.frenchOnly,
     total_passages: v.chapters.reduce((sum, c) => sum + c.count, 0),
     chapters: v.chapters.map(c => ({
       name: c.name,
@@ -109,7 +114,7 @@ export const readApi: ReadApi = {
       steps: path.steps.map(step => ({
         title: pick(step.title),
         description: pick(step.description),
-        location: { volume: step.volume, chapter: step.chapter, page: step.page, passageIndex: step.index },
+        location: { volume: step.volume, chapter: step.chapter, page: step.page, passageIndex: step.index, french_only: isFrenchOnly(step.volume) },
       })),
     }));
   },

@@ -186,7 +186,8 @@
     "bilingualShow": "Show side-by-side translation",
     "bilingualTocNote": "Open any chapter and choose EN + FR to read Proust's French beside the English. A few passages have no French yet, and say so.",
     "loadFailed": "The text could not be loaded. Check your connection, or try a more recent browser.",
-    "frenchOnly": "In this browser version, this volume is in French only for now. Its English translation, from 1931, is expected to enter the US public domain on January 1, 2027."
+    "frenchOnly": "For now, volume 7 is in French only here. Its English translation, from 1931, is expected to enter the US public domain on January 1, 2027.",
+    "frenchOnlyTag": "French only for now"
   },
   "about": {
     "title": "About ProustGPT",
@@ -253,7 +254,7 @@
       "sleep and dreams",
       "little patch of yellow wall",
       "grandmother telephone",
-      "uneven paving stones"
+      "cattleyas"
     ],
     "loading": "Getting the text of the book, the first time only: chapter {{loaded}} of {{total}}",
     "failed": "The text of the book could not be loaded.",

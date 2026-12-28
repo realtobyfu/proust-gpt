@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation, Trans } from 'react-i18next';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import { useLanguage } from './contexts/LanguageContext';
+import { readApi } from '@read-api';
 import { IS_DEMO } from './demo/flag';
 
 const Container = styled.div`
@@ -234,7 +235,7 @@ const AboutPage: React.FC = () => {
 
         <Section>
           <SectionTitle>{t('about.bilingualTitle')}</SectionTitle>
-          <Text>{t('about.bilingualDesc')}</Text>
+          <Text>{t('about.bilingualDesc')}{readApi.hasFrenchOnly && ` ${t('readPage.frenchOnly')}`}</Text>
         </Section>
 
         {language === 'en' && (

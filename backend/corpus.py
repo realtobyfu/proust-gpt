@@ -140,8 +140,8 @@ def get_table_of_contents(lang: str = "en") -> list[dict]:
                 "name": ch_name,
                 "display_name": display_name,
                 "passage_count": len(indices),
-                "first_index": indices[0],
-                "last_index": indices[-1],
+                "first_index": _passages[indices[0]].get("index", indices[0]),
+                "last_index": _passages[indices[-1]].get("index", indices[-1]),
             })
 
         toc.append({

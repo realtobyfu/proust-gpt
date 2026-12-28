@@ -163,7 +163,7 @@ const ReadPage: React.FC = () => {
   // Read current view from URL params
   const currentVolume = searchParams.get('volume');
   const currentChapter = searchParams.get('chapter');
-  const currentPage = parseInt(searchParams.get('page') || '0', 10);
+  const currentPage = Math.max(0, parseInt(searchParams.get('page') || '0', 10) || 0);
   const passageIndexParam = searchParams.get('passageIndex');
   const highlightPassageIndex = passageIndexParam != null ? parseInt(passageIndexParam, 10) : undefined;
   const isChapterView = currentVolume && currentChapter;
@@ -188,13 +188,13 @@ const ReadPage: React.FC = () => {
 
   // Chapter/page navigation from within the reader (I6 — via react-router,
   // replacing the previous window.history.pushState + synthetic PopStateEvent).
-  const handleReaderNavigate = useCallback((volume: number, chapter: string, pageNum?: number) => {
+  const handleReaderNavigate = useCallback((volume: number, chapter: string, pageNum?: number, replace = false) => {
     const params: Record<string, string> = {
       volume: volume.toString(),
       chapter,
     };
     if (pageNum && pageNum > 0) params.page = pageNum.toString();
-    setSearchParams(params);
+    setSearchParams(params, { replace });
   }, [setSearchParams]);
 
   const handleBackToToc = useCallback(() => {
@@ -272,6 +272,7 @@ const ReadPage: React.FC = () => {
           onNavigateToToc={handleBackToToc}
           onNavigate={handleReaderNavigate}
           highlightPassageIndex={highlightPassageIndex}
+          showBoth={searchParams.get('both') === '1'}
         />
       ) : (
         <>
@@ -282,7 +283,7 @@ const ReadPage: React.FC = () => {
             </Subtitle>
             <BilingualTocNote>
               <BilingualGlyph aria-hidden="true"><span>FR</span><span>EN</span></BilingualGlyph>
-              {t('readPage.bilingualTocNote')}
+              {t('readPage.bilingualTocNote')}{readApi.hasFrenchOnly && ` ${t('readPage.frenchOnly')}`}
             </BilingualTocNote>
           </TocHeader>
 

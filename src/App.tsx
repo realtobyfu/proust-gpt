@@ -1,6 +1,6 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import LandingPage from './LandingPage';
-import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { IS_DEMO } from './demo/flag';
 import './i18n';
@@ -13,10 +13,21 @@ const ReadPage = lazy(() => import('./ReadPage'));
 // demo keeps its place after a #, where reloading and sharing still work.
 const Router = IS_DEMO ? HashRouter : BrowserRouter;
 
+/** A new page starts at its top; going back keeps the browser's own place. */
+const ScrollToTop: React.FC = () => {
+    const { pathname } = useLocation();
+    const type = useNavigationType();
+    useEffect(() => {
+        if (type !== 'POP') window.scrollTo(0, 0);
+    }, [pathname, type]);
+    return null;
+};
+
 const App: React.FC = () => {
     return (
         <LanguageProvider>
             <Router>
+                <ScrollToTop />
                 <Suspense fallback={null}>
                     <Routes>
                         <Route path="/" element={<LandingPage />} />

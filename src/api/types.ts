@@ -37,6 +37,8 @@ export interface Volume {
   volume_name: string;
   chapter_count: number;
   total_passages: number;
+  /** Its English is not offered here. */
+  french_only?: boolean;
   chapters: {
     name: string;
     display_name?: string;
@@ -52,6 +54,7 @@ export interface PassageLocation {
   page: number;
   /** Scrolls to this passage and highlights it. */
   passageIndex?: number;
+  french_only?: boolean;
 }
 
 export interface PathStep {
@@ -75,6 +78,8 @@ export interface ReadingPath {
 export interface ReadApi {
   /** Where "start here" on the first page leads. */
   startAt: PassageLocation;
+  /** Some volumes are offered in French only. */
+  hasFrenchOnly?: boolean;
   getToc(lang: string): Promise<Volume[]>;
   getChapter(volume: number, chapter: string, page: number, lang: TextLanguage): Promise<ChapterPage>;
   locate(index: number): Promise<PassageLocation>;

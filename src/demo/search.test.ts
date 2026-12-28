@@ -71,4 +71,13 @@ describe('excerpt', () => {
     expect(shown.length).toBeLessThan(440);
     expect(shown.startsWith('… ') && shown.endsWith(' …')).toBe(true);
   });
+
+  it('finds a very common word as it is written, instead of claiming it is absent', () => {
+    const index = new PassageIndex('fr');
+    const at = { volume: 1, chapter: 'c', page: 0 };
+    index.add({ ...at, index: 1, text: 'Une scène.' });
+    index.add({ ...at, index: 2, text: 'Un arbre.' });
+    expect(index.search('scène', 10)).toMatchObject({ total: 1, passages: [{ index: 1 }] });
+    expect(excerpt('Une scène.', 'scène', 'fr').find(s => s.hit)?.text).toBe('scène');
+  });
 });

@@ -180,7 +180,9 @@ export class PassageIndex {
       scores.set(id, score * (0.5 + 0.5 * (matched.get(id)! / terms.length)));
     }
 
-    if (quoted || words.length >= PHRASE_WORDS) {
+    // Only very common words, which are not indexed: look for them as written.
+    const common = terms.length === 0;
+    if (quoted || common || words.length >= PHRASE_WORDS) {
       this.plain.forEach((text, id) => {
         const found = text.includes(phrase);
         if (found) scores.set(id, (scores.get(id) || 0) + 1000);
@@ -188,7 +190,7 @@ export class PassageIndex {
       });
     }
 
-    const inBookOrder = quoted !== null || words.length === 1;
+    const inBookOrder = quoted !== null || common || words.length === 1;
     const ids = [...scores.keys()];
     const byIndex = (a: number, b: number) => this.passages[a].index - this.passages[b].index;
     ids.sort(inBookOrder ? byIndex : (a, b) => scores.get(b)! - scores.get(a)! || byIndex(a, b));
@@ -206,7 +208,9 @@ export function excerpt(text: string, query: string, lang: SearchLanguage): Segm
   const clean = text.replace(/\*/g, '');
   const terms = new Set(queryTerms(query, lang));
   const tokens = tokenize(clean);
-  const hits = tokens.filter(t => !STOP_WORDS[lang].has(t.word) && terms.has(stem(t.word, lang)));
+  const asWritten = new Set(terms.size ? [] : tokenize(query).map(t => t.word));
+  const hits = tokens.filter(t =>
+    asWritten.has(t.word) || (!STOP_WORDS[lang].has(t.word) && terms.has(stem(t.word, lang))));
 
   let start = 0;
   let end = clean.length;

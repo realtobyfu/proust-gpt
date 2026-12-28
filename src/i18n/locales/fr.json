@@ -186,7 +186,8 @@
     "bilingualShow": "Afficher la traduction côte à côte",
     "bilingualTocNote": "Ouvrez un chapitre et choisissez EN + FR pour lire le français de Proust à côté de l'anglais. Quelques passages n'ont pas encore leur texte français : c'est indiqué.",
     "loadFailed": "Le texte n’a pas pu être chargé. Vérifiez votre connexion ou essayez un navigateur plus récent.",
-    "frenchOnly": "Dans cette version, ce volume est pour l’instant en français seulement. Sa traduction anglaise, de 1931, devrait entrer dans le domaine public aux États-Unis le 1er janvier 2027."
+    "frenchOnly": "Pour l’instant, le volume 7 est ici en français seulement. Sa traduction anglaise, de 1931, devrait entrer dans le domaine public aux États-Unis le 1er janvier 2027.",
+    "frenchOnlyTag": "En français seulement"
   },
   "about": {
     "title": "À propos de ProustGPT",

@@ -64,13 +64,13 @@ export function useReadingProgress() {
     });
   };
 
-  const getChapterProgress = (firstIndex: number, lastIndex: number): number => {
-    if (lastIndex <= firstIndex) return 0;
-    const chapterRange = lastIndex - firstIndex + 1;
+  const getChapterProgress = (firstIndex: number, lastIndex: number, passageCount: number): number => {
+    // Not lastIndex - firstIndex: numbers of blank rows are skipped.
+    if (passageCount <= 0) return 0;
     const readInChapter = progress.readPassages.filter(
       i => i >= firstIndex && i <= lastIndex
     ).length;
-    return Math.round((readInChapter / chapterRange) * 100);
+    return Math.min(100, Math.round((readInChapter / passageCount) * 100));
   };
 
   return {

@@ -1,15 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import styled from 'styled-components';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import PageHeader from '../components/PageHeader';
 import { readUrl } from '../api/types';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useLocalStorage } from '../hooks/useLocalStorage';
 import { displayName } from '../utils/frenchNames';
 import manifest from 'virtual:demo-manifest';
-import { searchPassages } from './api';
+import { isFrenchOnly, searchPassages } from './api';
 import type { SearchResults } from './searchWorker';
 import type { SearchLanguage } from './search';
 
@@ -210,7 +209,6 @@ const bookNames = new Map(manifest.volumes.map(v => [v.volume, v.name]));
 const SearchPage: React.FC = () => {
   const { t } = useTranslation();
   const { language, textLanguage } = useLanguage();
-  const [, setBilingual] = useLocalStorage<boolean>('proust-bilingual', false);
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
   const chosen = params.get('in');
@@ -218,7 +216,12 @@ const SearchPage: React.FC = () => {
   const other: SearchLanguage = lang === 'fr' ? 'en' : 'fr';
 
   const [input, setInput] = useState(query);
-  const [limit, setLimit] = useState(RESULTS_STEP);
+  // Kept with this place in the history, so that going back finds the same list.
+  const kept = useLocation().state as { limit?: number; opened?: number } | null;
+  const limit = kept?.limit ?? RESULTS_STEP;
+  const reopenAt = useRef(kept?.opened);
+  const focusFrom = useRef<number | null>(null);
+  const resultsRef = useRef<HTMLOListElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SearchState>({ status: 'idle' });
 
@@ -226,13 +229,21 @@ const SearchPage: React.FC = () => {
     setInput(query);
   }, [query]);
 
-  // The list grows from the start again for each new search.
-  const searched = JSON.stringify([query, lang]);
-  const [limitFor, setLimitFor] = useState(searched);
-  if (limitFor !== searched) {
-    setLimitFor(searched);
-    setLimit(RESULTS_STEP);
-  }
+  // Back from the reader: return to the passage that was opened. After "show
+  // more": move the focus to the first new one, since the button was replaced.
+  useEffect(() => {
+    if (state.status !== 'done') return;
+    const links = resultsRef.current?.querySelectorAll('a');
+    if (reopenAt.current != null) {
+      const link = links?.[state.hits.findIndex(h => h.index === reopenAt.current)];
+      reopenAt.current = undefined;
+      link?.focus({ preventScroll: true });
+      link?.parentElement?.scrollIntoView({ block: 'center' });
+    } else if (focusFrom.current != null && state.hits.length > focusFrom.current && limit > focusFrom.current) {
+      links?.[focusFrom.current]?.focus({ preventScroll: true });
+      focusFrom.current = null;
+    }
+  }, [state, limit]);
 
   useEffect(() => {
     if (!query.trim()) {
@@ -354,7 +365,7 @@ const SearchPage: React.FC = () => {
         </div>
 
         {state.status === 'done' && (
-          <Results>
+          <Results ref={resultsRef}>
             {state.hits.slice(0, limit).map(hit => (
               <Result key={hit.index}>
                 <Source>
@@ -366,9 +377,10 @@ const SearchPage: React.FC = () => {
                   {hit.segments.map((s, i) => (s.hit ? <mark key={i}>{s.text}</mark> : s.text))}
                 </Excerpt>
                 <ReadLink
-                  to={readUrl({ ...hit, passageIndex: hit.index })}
                   // Found in the language the reader is not reading in: show both.
-                  onClick={() => { if (lang !== textLanguage) setBilingual(true); }}
+                  to={readUrl({ ...hit, passageIndex: hit.index })
+                    + (lang !== textLanguage && !isFrenchOnly(hit.volume) ? '&both=1' : '')}
+                  onClick={() => setParams(params, { replace: true, state: { limit, opened: hit.index } })}
                 >
                   {t('passage.readInContext')}
                 </ReadLink>
@@ -378,7 +390,10 @@ const SearchPage: React.FC = () => {
         )}
 
         {state.status === 'done' && state.hits.length > limit && (
-          <TextButton onClick={() => setLimit(n => n + RESULTS_STEP)}>{t('search.more')}</TextButton>
+          <TextButton onClick={() => {
+            focusFrom.current = limit;
+            setParams(params, { replace: true, state: { limit: limit + RESULTS_STEP } });
+          }}>{t('search.more')}</TextButton>
         )}
 
         {state.status === 'done' && (
