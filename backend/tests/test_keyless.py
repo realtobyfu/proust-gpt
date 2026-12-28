@@ -163,3 +163,21 @@ def test_health_notices_a_failing_model_despite_its_key(keyless_client, monkeypa
     assert data["llm_configured"] is True
     assert data["llm_failed_recently"] is True
     assert data["features"]["explore"] == "passages_only"
+
+
+# ── Passage search ────────────────────────────────────────────────────────────
+
+def test_read_search(keyless_client):
+    resp = keyless_client.get("/api/read/search", params={"q": "aubépines", "lang": "fr", "volume": 1, "limit": 3})
+    assert resp.status_code == 200
+    passages = resp.json()["passages"]
+    assert len(passages) == 3
+    for p in passages:
+        assert p["volume"] == 1
+        assert "aubépine" in p["text_fr"].lower()
+        assert p["text"]
+
+
+@pytest.mark.parametrize("params", [{}, {"q": ""}, {"q": "tea", "lang": "de"}, {"q": "tea", "limit": 500}])
+def test_read_search_rejects_bad_input(keyless_client, params):
+    assert keyless_client.get("/api/read/search", params=params).status_code == 422

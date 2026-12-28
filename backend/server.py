@@ -26,6 +26,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from config import config
+import lexical
 from corpus import (
     get_table_of_contents,
     get_chapter_passages,
@@ -50,6 +51,7 @@ from retrieval import (
     with_passage_fallback,
     with_reflect_error,
 )
+from text_utils import clean_passage_text
 from agent import stream_agent_response, query_agent, needs_agent, route_query, stream_reflect_agent_response, query_reflect_agent
 
 
@@ -94,6 +96,12 @@ class ExploreResponse(BaseModel):
 
 class ReflectResponse(BaseModel):
     reply: str
+    passages: list[PassageItem] = []
+
+
+class SearchResponse(BaseModel):
+    query: str
+    lang: str
     passages: list[PassageItem] = []
 
 
@@ -644,6 +652,35 @@ async def read_passage_text(
         return {"error": "Passage not found"}
     response.headers["Cache-Control"] = _READ_CACHE_CONTROL
     return result
+
+
+@app.get("/api/read/search", response_model=SearchResponse)
+@limiter.limit(config.READ_RATE_LIMIT)
+def read_search(
+    request: Request,
+    response: Response,
+    q: str = Query(..., min_length=1, max_length=config.MAX_QUERY_CHARS,
+                   description="Words to look for, in the language given by lang"),
+    lang: Literal["en", "fr"] = Query("en", description="Text to search: en or fr"),
+    volume: Optional[int] = Query(None, ge=1, le=7, description="Only this volume"),
+    limit: int = Query(10, ge=1, le=50, description="Number of passages"),
+):
+    """Find passages by the words in them, best match first. Needs no API keys.
+
+    This matches words, not meanings, and ignores accents and most word endings.
+    Each passage has its English and French text; open it in the reader with
+    /api/read/locate?index=...
+    """
+    passages = [
+        {
+            **{k: p.get(k) for k in ("book", "chapter", "volume", "index")},
+            "text": clean_passage_text(p.get("text", "")),
+            "text_fr": p.get("text_fr") or "",
+        }
+        for p in lexical.search(q, lang=lang, limit=limit, volume=volume)
+    ]
+    response.headers["Cache-Control"] = _READ_CACHE_CONTROL
+    return {"query": q, "lang": lang, "passages": passages}
 
 
 # =============================================================================
